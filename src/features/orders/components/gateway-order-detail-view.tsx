@@ -46,6 +46,7 @@ export function GatewayOrderDetailView({
   const itemsForList: OrderItem[] = order.items.map((i) => ({
     id: i.id,
     variantId: i.variantId ?? "",
+    productId: i.productId ?? null,
     productName: i.productName,
     variantName: i.variantName,
     sku: i.sku,

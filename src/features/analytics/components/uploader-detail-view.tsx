@@ -19,7 +19,7 @@ import { UploaderDetailHeader } from "./uploader-detail-header";
 import { UploaderItemsTabs } from "./uploader-items-tabs";
 import { UploaderItemsList } from "./uploader-items-list";
 import { UploaderUpdatesList } from "./uploader-updates-list";
-import { UploaderItemSheet } from "./uploader-item-sheet";
+import { CatalogItemSheet } from "@/components/shared/catalog-item-sheet";
 import type { CatalogItemRef, UploaderItem } from "../types/upload-analytics";
 
 /** Per-uploader drill-down (route `/uploads/[staffId]`): header stats plus
@@ -141,7 +141,7 @@ export function UploaderDetailView({ staffId }: { staffId: string }) {
           )}
         </div>
       </div>
-      <UploaderItemSheet item={openItem} onClose={() => setOpenItem(null)} />
+      <CatalogItemSheet item={openItem} onClose={() => setOpenItem(null)} />
     </PageContainer>
   );
 }

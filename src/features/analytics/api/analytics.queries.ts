@@ -34,8 +34,6 @@ export const analyticsKeys = {
     [...analyticsKeys.all, "uploader-parts", params] as const,
   uploaderUpdates: (params: UploaderUpdatesParams) =>
     [...analyticsKeys.all, "uploader-updates", params] as const,
-  catalogItem: (type: "product" | "part", id: string) =>
-    [...analyticsKeys.all, "catalog-item", type, id] as const,
   revenue: (params?: AnalyticsPeriodParams) =>
     [...analyticsKeys.all, "revenue", params] as const,
   orders: (params?: AnalyticsPeriodParams) =>
@@ -254,22 +252,3 @@ export function useDeleteUploadTarget() {
   });
 }
 
-/** One product's full record, fetched when the item sheet opens on it. */
-export function useCatalogProduct(id: string | null) {
-  return useQuery({
-    queryKey: analyticsKeys.catalogItem("product", id ?? ""),
-    queryFn: () => analyticsService.getCatalogProduct(id!),
-    enabled: !!id,
-    staleTime: 1000 * 60,
-  });
-}
-
-/** One part's full record, fetched when the item sheet opens on it. */
-export function useCatalogPart(id: string | null) {
-  return useQuery({
-    queryKey: analyticsKeys.catalogItem("part", id ?? ""),
-    queryFn: () => analyticsService.getCatalogPart(id!),
-    enabled: !!id,
-    staleTime: 1000 * 60,
-  });
-}

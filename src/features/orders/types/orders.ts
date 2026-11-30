@@ -147,6 +147,8 @@ export interface OrderListMeta {
 export interface OrderItem {
   id: string;
   variantId: string;
+  /** From the variant (ask 49). null when the variant was deleted. */
+  productId?: string | null;
   productName: string;
   variantName: string;
   sku: string;
@@ -237,6 +239,8 @@ export type OrderSource = "gateway" | "manual";
 export interface GatewayOrderItem {
   id: string;
   variantId: string | null;
+  /** From the variant (ask 49). null when the variant was deleted. */
+  productId?: string | null;
   productName: string;
   variantName: string;
   sku: string;
