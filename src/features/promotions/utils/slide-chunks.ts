@@ -24,6 +24,11 @@ import type { SlideUpload } from "../types/promotions";
  * `metadata` JSON, which grows with the batch. */
 export const MAX_REQUEST_BYTES = 3.5 * 1024 * 1024;
 
+/** Ceiling on one slide (desktop + mobile art). Above the batch budget, so
+ * such a slide rides alone in its request; still under Vercel's ~4.5 MB cap
+ * with room for the multipart framing and one slide's `metadata`. */
+export const MAX_SLIDE_BYTES = 4 * 1024 * 1024;
+
 /** Hard ceiling on slides per request, so a batch of tiny files doesn't turn
  * into one long-running upload and trip the function's duration limit. */
 export const MAX_REQUEST_SLIDES = 4;
