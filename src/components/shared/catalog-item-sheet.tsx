@@ -16,12 +16,8 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils/cn";
 import { formatPrice } from "@/lib/utils/format";
-import { useCatalogPart, useCatalogProduct } from "../api/analytics.queries";
-import type {
-  CatalogItemRef,
-  CatalogPart,
-  CatalogProduct,
-} from "../types/upload-analytics";
+import { useCatalogPart, useCatalogProduct } from "@/lib/hooks/use-catalog-item";
+import type { CatalogItemRef, CatalogPart, CatalogProduct } from "@/types/catalog-item";
 
 const DATE_FMT = new Intl.DateTimeFormat("en-NG", {
   day: "numeric",
@@ -33,12 +29,22 @@ const DATE_FMT = new Intl.DateTimeFormat("en-NG", {
 
 const formatDate = (iso: string) => DATE_FMT.format(new Date(iso));
 
+function useCatalogItemQuery(item: CatalogItemRef | null) {
+  const product = useCatalogProduct(item?.type === "product" ? item.id : null);
+  const part = useCatalogPart(item?.type === "part" ? item.id : null);
+  return item?.type === "part" ? part : product;
+}
+
+const itemPath = (item: CatalogItemRef) =>
+  item.type === "part" ? `/catalogues/parts/${item.id}` : `/catalogues/${item.id}`;
+
 /**
- * Quick look at one product or part from the uploader page. A sheet, not a
- * modal: the list stays in view, and the staff member can check item after
- * item. The full record loads on open; the row's title and image show at once.
+ * Quick look at one product or part, opened from the uploader page. A sheet,
+ * not a modal: the list stays in view, and the staff member can check item
+ * after item. The full record loads on open; the row's title and image show at
+ * once. The order page shows the same content inline: {@link CatalogItemPreview}.
  */
-export function UploaderItemSheet({
+export function CatalogItemSheet({
   item,
   onClose,
 }: {
@@ -48,14 +54,6 @@ export function UploaderItemSheet({
   // Keep the last item while the sheet slides out, so it does not go blank.
   const [shown, setShown] = useState(item);
   if (item && item !== shown) setShown(item);
-
-  // Fetch for `shown`, not `item`, so the query stays on while the sheet closes.
-  const product = useCatalogProduct(shown?.type === "product" ? shown.id : null);
-  const part = useCatalogPart(shown?.type === "part" ? shown.id : null);
-  const query = shown?.type === "part" ? part : product;
-
-  const basePath =
-    shown?.type === "part" ? `/catalogues/parts/${shown.id}` : `/catalogues/${shown?.id}`;
 
   return (
     <Sheet open={!!item} onOpenChange={(open) => !open && onClose()}>
@@ -68,58 +66,134 @@ export function UploaderItemSheet({
             <SheetHeader className="border-b border-border px-5 pt-5 pb-4 pr-12">
               <SheetTitle className="text-base leading-snug">{shown.title}</SheetTitle>
               <SheetDescription asChild>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span>{shown.type === "product" ? "Product" : "Part"}</span>
-                  {query.data && (
-                    <>
-                      <span aria-hidden>·</span>
-                      <span className="font-medium">
-                        {"productId" in query.data
-                          ? query.data.productId
-                          : query.data.partId}
-                      </span>
-                      <Badge variant={query.data.isActive ? "success" : "muted"}>
-                        {query.data.isActive ? "Active" : "Hidden"}
-                      </Badge>
-                      {query.data.isFeatured && <Badge variant="info">Featured</Badge>}
-                    </>
-                  )}
+                <div>
+                  <ItemMeta item={shown} />
                 </div>
               </SheetDescription>
             </SheetHeader>
 
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
-              {query.isLoading ? (
-                <SheetSkeleton image={shown.image} />
-              ) : query.isError || !query.data ? (
-                <p className="py-10 text-center text-sm text-muted-foreground">
-                  Couldn&apos;t load this item. It may have been deleted.
-                </p>
-              ) : shown.type === "product" ? (
-                <ProductBody key={shown.id} product={query.data as CatalogProduct} />
-              ) : (
-                <PartBody key={shown.id} part={query.data as CatalogPart} />
-              )}
+              <ItemBody item={shown} />
             </div>
 
             <SheetFooter className="flex-row justify-end gap-2 border-t border-border px-5 py-3">
-              <Button asChild variant="outline" size="sm">
-                <Link href={`${basePath}/edit`}>
-                  <AppIcon icon="solar:pen-linear" className="mr-1.5 size-4" />
-                  Edit
-                </Link>
-              </Button>
-              <Button asChild size="sm">
-                <Link href={basePath}>
-                  Open full page
-                  <AppIcon icon="solar:arrow-right-up-linear" className="ml-1.5 size-4" />
-                </Link>
-              </Button>
+              <ItemActions item={shown} />
             </SheetFooter>
           </>
         )}
       </SheetContent>
     </Sheet>
+  );
+}
+
+/**
+ * The same quick look as {@link CatalogItemSheet}, laid out in the page flow.
+ * The order page shows it under the line items, so staff read the product
+ * next to the order they are handling.
+ */
+export function CatalogItemPreview({
+  item,
+  onClose,
+  id,
+}: {
+  item: CatalogItemRef;
+  onClose: () => void;
+  /** For `aria-controls` on the control that opened it. */
+  id?: string;
+}) {
+  return (
+    <section id={id} aria-label={`Preview: ${item.title}`}>
+      <div className="flex items-start justify-between gap-4 border-b border-border pb-5">
+        <div className="min-w-0 space-y-1.5">
+          <h3 className="text-lg font-semibold leading-snug text-foreground">{item.title}</h3>
+          <div className="text-sm text-muted-foreground">
+            <ItemMeta item={item} />
+          </div>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={onClose}
+          aria-label="Close preview"
+          className="shrink-0"
+        >
+          <AppIcon icon="solar:close-circle-linear" className="size-5" />
+        </Button>
+      </div>
+
+      <div className="py-6">
+        <ItemBody item={item} />
+      </div>
+
+      <div className="flex justify-end gap-2 border-t border-border pt-5">
+        <ItemActions item={item} />
+      </div>
+    </section>
+  );
+}
+
+// ── Pieces both shells share ─────────────────────────────────────────
+
+function ItemMeta({ item }: { item: CatalogItemRef }) {
+  const query = useCatalogItemQuery(item);
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span>{item.type === "product" ? "Product" : "Part"}</span>
+      {query.data && (
+        <>
+          <span aria-hidden>·</span>
+          <span className="font-medium">
+            {"productId" in query.data ? query.data.productId : query.data.partId}
+          </span>
+          <Badge variant={query.data.isActive ? "success" : "muted"}>
+            {query.data.isActive ? "Active" : "Hidden"}
+          </Badge>
+          {query.data.isFeatured && <Badge variant="info">Featured</Badge>}
+        </>
+      )}
+    </div>
+  );
+}
+
+function ItemBody({ item }: { item: CatalogItemRef }) {
+  const query = useCatalogItemQuery(item);
+  // `@container`: the bodies go two-column when the shell is wide (the order
+  // page) and stay stacked in the narrow sheet.
+  return (
+    <div className="@container">
+      {query.isLoading ? (
+        <SheetSkeleton image={item.image} />
+      ) : query.isError || !query.data ? (
+        <p className="py-10 text-center text-sm text-muted-foreground">
+          Couldn&apos;t load this item. It may have been deleted.
+        </p>
+      ) : item.type === "product" ? (
+        <ProductBody key={item.id} product={query.data as CatalogProduct} />
+      ) : (
+        <PartBody key={item.id} part={query.data as CatalogPart} />
+      )}
+    </div>
+  );
+}
+
+function ItemActions({ item }: { item: CatalogItemRef }) {
+  const path = itemPath(item);
+  return (
+    <>
+      <Button asChild variant="outline" size="sm">
+        <Link href={`${path}/edit`}>
+          <AppIcon icon="solar:pen-linear" className="mr-1.5 size-4" />
+          Edit
+        </Link>
+      </Button>
+      <Button asChild size="sm">
+        <Link href={path}>
+          Open full page
+          <AppIcon icon="solar:arrow-right-up-linear" className="ml-1.5 size-4" />
+        </Link>
+      </Button>
+    </>
   );
 }
 
@@ -133,25 +207,27 @@ function ProductBody({ product }: { product: CatalogProduct }) {
 
   return (
     <div className="space-y-6">
-      <Gallery images={product.images} />
-      <Facts
-        rows={[
-          [
-            "Price",
-            low == null
-              ? "No active variant"
-              : low === high
-                ? formatPrice(low)
-                : `${formatPrice(low)} – ${formatPrice(high!)}`,
-          ],
-          ["Stock", `${stock} in stock`],
-          ["Category", product.category?.name],
-          ["Brand", product.brand?.name],
-          ["Uploaded by", product.createdBy?.name],
-          ["Created", formatDate(product.createdAt)],
-          ["Last updated", formatDate(product.updatedAt)],
-        ]}
-      />
+      <div className="grid gap-6 @2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @2xl:items-start">
+        <Gallery images={product.images} />
+        <Facts
+          rows={[
+            [
+              "Price",
+              low == null
+                ? "No active variant"
+                : low === high
+                  ? formatPrice(low)
+                  : `${formatPrice(low)} – ${formatPrice(high!)}`,
+            ],
+            ["Stock", `${stock} in stock`],
+            ["Category", product.category?.name],
+            ["Brand", product.brand?.name],
+            ["Uploaded by", product.createdBy?.name],
+            ["Created", formatDate(product.createdAt)],
+            ["Last updated", formatDate(product.updatedAt)],
+          ]}
+        />
+      </div>
       {product.variants.length > 0 && (
         <Section title={`Variants (${product.variants.length})`}>
           <ul className="divide-y divide-border rounded-lg border border-border">
@@ -186,19 +262,21 @@ function ProductBody({ product }: { product: CatalogProduct }) {
 function PartBody({ part }: { part: CatalogPart }) {
   return (
     <div className="space-y-6">
-      <Gallery images={part.images} />
-      <Facts
-        rows={[
-          ["Price", part.price == null ? "No price (enquire only)" : formatPrice(part.price)],
-          ["Stock", part.isInStock ? `${part.stockQuantity} in stock` : "Out of stock"],
-          ["Part type", part.partType],
-          ["Part number", part.partNumber],
-          ["Owner SKU", part.ownerSku],
-          ["Uploaded by", part.createdBy?.name],
-          ["Created", formatDate(part.createdAt)],
-          ["Last updated", formatDate(part.updatedAt)],
-        ]}
-      />
+      <div className="grid gap-6 @2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @2xl:items-start">
+        <Gallery images={part.images} />
+        <Facts
+          rows={[
+            ["Price", part.price == null ? "No price (enquire only)" : formatPrice(part.price)],
+            ["Stock", part.isInStock ? `${part.stockQuantity} in stock` : "Out of stock"],
+            ["Part type", part.partType],
+            ["Part number", part.partNumber],
+            ["Owner SKU", part.ownerSku],
+            ["Uploaded by", part.createdBy?.name],
+            ["Created", formatDate(part.createdAt)],
+            ["Last updated", formatDate(part.updatedAt)],
+          ]}
+        />
+      </div>
       <Specs specs={part.specifications} />
       <Description text={part.description} />
     </div>
@@ -309,7 +387,7 @@ function Description({ text }: { text: string | null }) {
 
 function SheetSkeleton({ image }: { image: string | null }) {
   return (
-    <div className="space-y-6">
+    <div className="grid gap-6 @2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @2xl:items-start">
       {image ? (
         <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-xl border border-border bg-muted/40">
           {/* eslint-disable-next-line @next/next/no-img-element */}
