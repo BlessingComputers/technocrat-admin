@@ -37,7 +37,7 @@ import {
   type SlideLinkValue,
 } from "./promotion-slide-link-fields";
 import { parseDestination } from "../utils/slide-destination";
-import { MAX_REQUEST_BYTES, slideUploadBytes } from "../utils/slide-chunks";
+import { MAX_SLIDE_BYTES, slideUploadBytes } from "../utils/slide-chunks";
 import type { PromotionSlide, SlideUpload } from "../types/promotions";
 
 /** Also the `accept` list of every file input below. The backend stores an
@@ -47,11 +47,10 @@ const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const ACCEPT_ATTR = ACCEPTED_TYPES.join(",");
 /**
  * Ceiling on one animated file. `prepareSlideImage` cannot shrink an
- * animation (a canvas keeps one frame), so the file goes up as chosen. One
- * request must stay under Vercel's ~4.5 MB body cap, which is the chunker's
- * per-request budget.
+ * animation (a canvas keeps one frame), so the file goes up as chosen. A
+ * slide this size rides alone in its request, under Vercel's ~4.5 MB body cap.
  */
-const MAX_ANIMATED_BYTES = MAX_REQUEST_BYTES;
+const MAX_ANIMATED_BYTES = MAX_SLIDE_BYTES;
 /**
  * Ceiling on what a staffer may *choose*, not on what gets uploaded.
  *
@@ -133,9 +132,9 @@ async function rejectFile(file: File): Promise<string | null> {
  * two animated files can get here: stills are re-encoded far below it.
  */
 function oversizedSlideError(uploads: SlideUpload[]): string | null {
-  const index = uploads.findIndex((u) => slideUploadBytes(u) > MAX_REQUEST_BYTES);
+  const index = uploads.findIndex((u) => slideUploadBytes(u) > MAX_SLIDE_BYTES);
   if (index === -1) return null;
-  return `Slide ${index + 1}: the desktop and mobile files together are ${formatMB(slideUploadBytes(uploads[index]))}. One slide can be at most ${formatMB(MAX_REQUEST_BYTES)}.`;
+  return `Slide ${index + 1}: the desktop and mobile files together are ${formatMB(slideUploadBytes(uploads[index]))}. One slide can be at most ${formatMB(MAX_SLIDE_BYTES)}.`;
 }
 
 /**
@@ -724,8 +723,8 @@ export function PromotionSlideManager({
         <p className="mb-3 max-w-sm text-xs text-muted-foreground">
           {desktopSize
             ? takesMobile
-              ? `Desktop first, at ${formatSize(desktopSize)}. You can attach the mobile version to each one after. JPEG, PNG, WebP or GIF. Larger stills are resized to fit automatically; animated files up to 3.5 MB go up as they are.`
-              : `${formatSize(desktopSize)}, square. One file serves every screen size. JPEG, PNG, WebP or GIF. Larger stills are resized to fit automatically; animated files up to 3.5 MB go up as they are.`
+              ? `Desktop first, at ${formatSize(desktopSize)}. You can attach the mobile version to each one after. JPEG, PNG, WebP or GIF. Larger stills are resized to fit automatically; animated files up to ${formatMB(MAX_ANIMATED_BYTES)} go up as they are.`
+              : `${formatSize(desktopSize)}, square. One file serves every screen size. JPEG, PNG, WebP or GIF. Larger stills are resized to fit automatically; animated files up to ${formatMB(MAX_ANIMATED_BYTES)} go up as they are.`
             : "Choose a slot on this promotion first — the right image size depends on where it appears."}
         </p>
         <Button
