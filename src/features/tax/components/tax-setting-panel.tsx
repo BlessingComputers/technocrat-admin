@@ -17,6 +17,7 @@ import { useTaxSetting, useUpdateTaxSetting } from "../api/tax.queries";
 import { taxSettingFormSchema } from "../schemas/tax-setting-form";
 import { TAX_RATE_MAX, type TaxSetting } from "../types/tax";
 import { formatDate } from "../utils/tax-format";
+import { TaxGooglePriceWarning } from "./tax-google-price-warning";
 
 /**
  * Store-wide tax setting: the master switch + fallback rate. Loads the setting,
@@ -183,6 +184,12 @@ function TaxSettingForm({ setting }: { setting: TaxSetting }) {
           </Button>
         </div>
       </div>
+
+      {enabled && !setting.enabled && (
+        <div className="mt-4">
+          <TaxGooglePriceWarning subject="Store tax" />
+        </div>
+      )}
 
       {error ? (
         <p className="mt-3 text-xs font-semibold text-destructive-ink" role="alert">

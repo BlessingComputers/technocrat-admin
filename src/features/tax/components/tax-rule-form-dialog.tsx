@@ -31,6 +31,7 @@ import type {
 } from "../types/tax";
 import { rateToNumber, scopeLabel } from "../utils/tax-format";
 import { MetaLabel } from "@/components/shared/meta-label";
+import { TaxGooglePriceWarning } from "./tax-google-price-warning";
 
 /** Sentinel for the "any / all" option (shadcn Select rejects an empty value). */
 const ANY = "__any__";
@@ -283,6 +284,11 @@ export function TaxRuleFormDialog({
             </div>
             <Switch checked={isActive} onCheckedChange={setIsActive} />
           </div>
+
+          {/* Only when this save turns the rule on: new active, or off → on. */}
+          {isActive && !initial?.isActive && (
+            <TaxGooglePriceWarning subject="This rule" />
+          )}
 
           {error && (
             <p className="text-xs font-semibold text-destructive-ink" role="alert">
