@@ -5,15 +5,13 @@
 `ARCHITECTURE.md` at the project root holds the slice rules and the import
 table. Read it before creating, moving, or restructuring a component.
 
-## No Subagents
+## No subagents
 
-Do NOT spin up subagents (the Agent tool, `Task`, forks, or any equivalent) on
-this project — not to "parallelize," not because a task looks big, not to
-save your own context. They burn a large amount of tokens for comparatively
-little delivered work. If a task is too large for one sitting, break it into
-explicit chunks and either work through them sequentially yourself or hand
-back a chunked plan the user can pick up across separate sessions. This
-applies for the rest of every session, not just the current task.
+Do not use subagents (Agent tool, Task, forks). Split large work into chunks across sessions.
+
+## Design
+
+UI or design work: read `PRODUCT.md` first. Visual tokens live in `src/app/globals.css` (ADR-0009).
 
 ## Rules and what enforces them
 
@@ -40,3 +38,9 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
