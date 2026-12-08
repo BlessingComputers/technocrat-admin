@@ -32,6 +32,11 @@ interface ItemScopePickerProps {
   /** Explanatory line under the field. */
   hint: string;
   autoFocus?: boolean;
+  /**
+   * Shown under the "no match" line, e.g. an offer to search the other
+   * catalogue. The caller owns that lookup, as it owns `results`.
+   */
+  emptyAction?: React.ReactNode;
 }
 
 /**
@@ -56,6 +61,7 @@ export function ItemScopePicker({
   isFetching,
   hint,
   autoFocus,
+  emptyAction,
 }: ItemScopePickerProps) {
   const [input, setInput] = useState("");
   const [term, setTerm] = useState("");
@@ -106,8 +112,10 @@ export function ItemScopePicker({
       {/* Results float over the fields below (absolute) instead of pushing them
           down, so typing never resizes the dialog. */}
       <div className="relative">
+        {/* The backend matches the typed text as one phrase (ask 60), so a
+            model or part number finds an item far more often than a full name. */}
         <Input
-          placeholder={`Search ${noun} by name…`}
+          placeholder={`Search ${noun} by name, model or part number…`}
           value={input}
           onChange={(e) => handleInput(e.target.value)}
           autoFocus={autoFocus}
@@ -119,9 +127,13 @@ export function ItemScopePicker({
                 Searching…
               </p>
             ) : results.length === 0 ? (
-              <p className="px-3 py-2 text-xs text-muted-foreground">
-                No {noun} match “{term}”.
-              </p>
+              <div className="space-y-1 px-3 py-2">
+                <p className="text-xs text-muted-foreground">
+                  No {noun} match “{term}”. Try fewer words, or a model or part
+                  number.
+                </p>
+                {emptyAction}
+              </div>
             ) : (
               results.map((r) => (
                 <button

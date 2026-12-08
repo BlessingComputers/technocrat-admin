@@ -150,6 +150,13 @@ export function DealTargetRow({
     draft.entityType,
     isItem ? term : "",
   );
+  // When this catalogue finds nothing, look in the other one. RAM, SSDs, drives
+  // and chargers are parts, and staff search for them on the Product tab.
+  const other: DealEntityType = isPart ? "product" : "part";
+  const { data: elsewhere = [] } = useDealItemSearch(
+    other,
+    isItem && !isFetching && results.length === 0 ? term : "",
+  );
   const { data: categories = [] } = useDealCategories();
   const { data: brands = [] } = useDealBrands();
   const { data: partTypes = [] } = useDealPartTypes(); // only rendered for parts
@@ -170,6 +177,17 @@ export function DealTargetRow({
       partTypeId: ALL,
     });
   };
+
+  // Unlike `setEntity`, keeps the term: the picker still shows it, and the
+  // other catalogue's results for it are already cached by the lookup above.
+  const switchToOther = () =>
+    set({
+      entityType: other,
+      item: null,
+      categoryId: ALL,
+      brandId: ALL,
+      partTypeId: ALL,
+    });
 
   const target = draftToTarget(
     draft,
@@ -238,6 +256,22 @@ export function DealTargetRow({
           onTermChange={setTerm}
           results={results}
           isFetching={isFetching}
+          emptyAction={
+            elsewhere.length > 0 && (
+              <button
+                type="button"
+                onClick={switchToOther}
+                className="text-xs font-semibold text-primary-ink hover:underline"
+              >
+                {elsewhere.length === 1
+                  ? `1 ${isPart ? "product matches" : "part matches"}`
+                  : `${elsewhere.length >= 20 ? "20+" : elsewhere.length} ${
+                      isPart ? "products" : "parts"
+                    } match`}
+                . Switch to {isPart ? "Product" : "Part"}
+              </button>
+            )
+          }
           hint={
             isPart
               ? "The discount applies to this exact part, overriding any category, brand or type rule."
