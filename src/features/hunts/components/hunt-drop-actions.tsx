@@ -7,7 +7,7 @@ import { toast } from "react-hot-toast";
 import { AppIcon } from "@/components/shared/app-icon";
 import { ConfirmModal } from "@/components/shared/confirm-modal";
 import { Button } from "@/components/ui/button";
-import { getErrorMessage } from "@/lib/api/error-message";
+import { huntDeleteErrorMessage } from "../utils/hunt-errors";
 
 import { useDeleteHuntDeal } from "../api/hunts.queries";
 import type { HuntCampaign, HuntDeal } from "../types/hunts";
@@ -57,7 +57,9 @@ export function HuntDropActions({
               toast.success("Drop removed.");
             },
             onError: (err) =>
-              toast.error(getErrorMessage(err, "Couldn’t remove this drop.")),
+              toast.error(
+                huntDeleteErrorMessage(err, "drop", "Couldn’t remove this drop."),
+              ),
           })
         }
         title="Remove this drop?"

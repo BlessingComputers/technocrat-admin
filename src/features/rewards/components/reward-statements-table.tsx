@@ -12,6 +12,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { usePermissions } from "@/lib/auth/use-permissions";
+import { useCurrentStaffId } from "@/lib/hooks/use-current-staff-id";
 import { formatPrice } from "@/lib/utils/format";
 
 import {
@@ -45,6 +47,12 @@ export function RewardStatementsTable({
   onAdjust,
   onPay,
 }: RewardStatementsTableProps) {
+  // Nobody approves their own money (backend 9e3b535): the backend answers
+  // 403 REWARD_SELF_APPROVAL on the caller's own row unless they are a super
+  // admin, so the buttons are not offered there. UX only; the 403 decides.
+  const { isSuperAdmin } = usePermissions();
+  const myStaffId = useCurrentStaffId();
+  const ownRowId = isSuperAdmin ? null : myStaffId;
   return (
     <Table>
       <TableHeader>
@@ -112,7 +120,12 @@ export function RewardStatementsTable({
                 )}
               </TableCell>
               <TableCell className="text-right">
-                {actionable && (
+                {actionable && row.staff.id === ownRowId && (canAdjust || canPay) && (
+                  <span className="text-xs text-muted-foreground">
+                    Another manager approves this
+                  </span>
+                )}
+                {actionable && row.staff.id !== ownRowId && (
                   <div className="flex justify-end gap-1">
                     {canAdjust && (
                       <Button size="sm" variant="ghost" onClick={() => onAdjust(row)}>

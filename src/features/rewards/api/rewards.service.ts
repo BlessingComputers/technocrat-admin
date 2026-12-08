@@ -17,6 +17,14 @@ export const rewardsService = {
   /** Any staff: the caller's open month (live) and closed months. */
   getMine: () => api.get<MyRewards>(rewards.me),
 
+  /**
+   * `rewards:manage` or `rewards:pay` (ask 55): one uploader's open month
+   * (always present, live) and closed months, newest first. Same body as
+   * `getMine`. 400 `INVALID_ID`, 404 `STAFF_NOT_FOUND`.
+   */
+  getStaff: (staffId: string) =>
+    api.get<MyRewards>(rewards.staff(encodeURIComponent(staffId))),
+
   /** `rewards` group: the open month plus every closed month, newest first. */
   getMonths: () => api.get<RewardMonthRef[]>(rewards.months),
 

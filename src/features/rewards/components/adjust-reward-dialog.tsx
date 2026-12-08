@@ -23,6 +23,8 @@ import { useAdjustReward } from "../api/rewards.queries";
 import {
   formatRewardMonth,
   isAlreadyPaidError,
+  isSelfApprovalError,
+  SELF_APPROVAL_MESSAGE,
   parseWholeNaira,
   previewFinalAmount,
   staffName,
@@ -84,7 +86,11 @@ function AdjustForm({ row, onClose }: { row: RewardRow; onClose: () => void }) {
             onClose();
             return;
           }
-          setError(getErrorMessage(err, "Couldn't save the adjustment."));
+          setError(
+            isSelfApprovalError(err)
+              ? SELF_APPROVAL_MESSAGE
+              : getErrorMessage(err, "Couldn't save the adjustment."),
+          );
         },
       },
     );

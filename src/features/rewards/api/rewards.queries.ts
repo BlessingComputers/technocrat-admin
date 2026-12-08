@@ -1,7 +1,6 @@
 import {
   keepPreviousData,
   useMutation,
-  useQueries,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -23,6 +22,7 @@ export const rewardKeys = {
   month: (month?: string) =>
     [...rewardKeys.all, "month", month ?? "open"] as const,
   rate: () => [...rewardKeys.all, "rate"] as const,
+  staff: (staffId: string) => [...rewardKeys.all, "staff", staffId] as const,
 };
 
 export function useMyRewards() {
@@ -51,32 +51,26 @@ export function useRewardMonth(month: string | undefined, enabled: boolean) {
 }
 
 /**
- * Every month for one uploader, newest first. No backend route gives this yet
- * (Technocrat ask 23, issue #311), so it loads each month and keeps the uploader's row.
- * The open month uses the team page's cache entry (no month = open).
+ * Every month for one uploader, newest first, in one call (Technocrat ask 23, Blessing ask 55, #311).
+ * Before that route, this loaded every month and kept the uploader's row.
+ *
+ * `staff` comes from the open month, which the backend always returns, so the
+ * page can name an uploader who has no counted month yet. Under
+ * `rewardKeys.all`, so an adjust or mark-paid refreshes it.
  */
 export function useStaffRewardHistory(staffId: string, enabled: boolean) {
-  const months = useRewardMonths(enabled);
-  const monthQueries = useQueries({
-    queries: (months.data ?? []).map((m) => {
-      const month = m.closedAt ? m.month : undefined;
-      return {
-        queryKey: rewardKeys.month(month),
-        queryFn: () => rewardsService.getMonth(month),
-        enabled,
-      };
-    }),
+  const query = useQuery({
+    queryKey: rewardKeys.staff(staffId),
+    queryFn: () => rewardsService.getStaff(staffId),
+    enabled: enabled && !!staffId,
   });
-
-  const loaded = monthQueries.flatMap((q) => (q.data ? [q.data] : []));
   return {
-    rows: staffHistory(loaded, staffId),
-    isLoading: months.isLoading || monthQueries.some((q) => q.isLoading),
-    isError: months.isError || monthQueries.some((q) => q.isError),
-    refetch: () => {
-      void months.refetch();
-      monthQueries.forEach((q) => void q.refetch());
-    },
+    rows: query.data ? staffHistory(query.data) : [],
+    staff: query.data?.openMonth.staff,
+    error: query.error,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    refetch: () => void query.refetch(),
   };
 }
 

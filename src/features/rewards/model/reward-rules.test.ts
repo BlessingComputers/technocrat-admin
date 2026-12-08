@@ -7,6 +7,7 @@ import {
   formatRewardMonth,
   isAlreadyPaidError,
   isOpenForAction,
+  isSelfApprovalError,
   monthTotal,
   paidOnLabel,
   parseWholeNaira,
@@ -135,18 +136,33 @@ describe("isAlreadyPaidError", () => {
 });
 
 describe("staffHistory", () => {
-  const row = (month: string, staffId: string) => ({ month, staff: { id: staffId } });
-  const months = [
-    { statements: [row("2026-12", "a"), row("2026-12", "b")] },
-    { statements: [row("2026-11", "b")] },
-    { statements: [row("2026-10", "a")] },
-  ];
-
-  it("keeps one row per month for the uploader, in the given order", () => {
-    expect(staffHistory(months, "a").map((r) => r.month)).toEqual(["2026-12", "2026-10"]);
+  const row = (month: string, products = 0, updates = 0) => ({
+    month,
+    products,
+    parts: 0,
+    updates,
   });
-  it("is empty for an uploader with no rows", () => {
-    expect(staffHistory(months, "zz")).toEqual([]);
-    expect(staffHistory([], "a")).toEqual([]);
+
+  it("puts the open month first when it has counted work", () => {
+    const rows = staffHistory({
+      openMonth: row("2026-12", 0, 3),
+      statements: [row("2026-11", 4), row("2026-10", 2)],
+    });
+    expect(rows.map((r) => r.month)).toEqual(["2026-12", "2026-11", "2026-10"]);
+  });
+  it("leaves out an open month with zero counts", () => {
+    const rows = staffHistory({ openMonth: row("2026-12"), statements: [row("2026-11", 4)] });
+    expect(rows.map((r) => r.month)).toEqual(["2026-11"]);
+    expect(staffHistory({ openMonth: row("2026-12"), statements: [] })).toEqual([]);
+  });
+});
+
+describe("isSelfApprovalError", () => {
+  it("is true only for the 403 REWARD_SELF_APPROVAL", () => {
+    expect(
+      isSelfApprovalError(new ApiError("x", 403, { code: "REWARD_SELF_APPROVAL" })),
+    ).toBe(true);
+    expect(isSelfApprovalError(new ApiError("x", 403, { code: "FORBIDDEN" }))).toBe(false);
+    expect(isSelfApprovalError(new ApiError("x", 409, null))).toBe(false);
   });
 });

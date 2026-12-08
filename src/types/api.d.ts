@@ -1947,8 +1947,8 @@ export interface paths {
          *     (`q`, `page`, `limit`, `partTypeId`, `minPrice`, `maxPrice`, `sortBy`, …); `docType` is
          *     always forced to `PART`. Public.
          *
-         *     Prefer this over `GET /products/parts?q=`, which is a plain database "contains this exact text"
-         *     match: `hp 14 dk ram 8gb` finds nothing there, while this ranks the right part first.
+         *     Prefer this over `GET /products/parts?q=`, a plain database match (every word must appear, since
+         *     ask 60) with no ranking or typo tolerance; this endpoint ranks the right part first.
          *     Parts-only queries require most of a multi-word query's words to match (one-word queries are
          *     unchanged), so results stay relevant past the first few. Items are in ProductListItem shape with
          *     `docType: 'PART'` and `partId`/`partType`/`partNumber` — link each to `/parts/{partId}`.
@@ -2322,7 +2322,7 @@ export interface paths {
          *     **Query parameters:**
          *     | Parameter | Type | Default | Description |
          *     |-----------|------|---------|-------------|
-         *     | q | string | — | Free-text search (matches product name and description, case-insensitive) |
+         *     | q | string | — | **Changed (ask 60):** every word must match, in any order, case-insensitive. Each word may match the name, description, productId (`PROD-…`) or any variant SKU. Up to 8 words are used; only spaces acts as no q. `Dell Latitude 5430 Core i7` finds "DELL LATITUDE 5430 (2F15SQ3) - 12TH GEN INTEL CORE i7…". |
          *     | categoryId | uuid | — | Filter by category UUID — matches this category AND any of its subcategories |
          *     | categorySlug | string | — | Filter by category slug (alternative to categoryId) — same subcategory-inclusive matching |
          *     | brandId | uuid | — | Filter by exact brand UUID |
@@ -10726,14 +10726,18 @@ export interface paths {
          * Miden webhook receiver (backend only)
          * @description **Frontend does NOT call this.** Miden calls it automatically when a payment settles.
          *
-         *     When a customer pays on the Miden hosted checkout page, Miden sends a webhook to this endpoint.
+         *     When a customer pays on the Miden hosted checkout page, Miden sends a webhook to this endpoint. Every payment link also names this endpoint as its `callbackUrl` (Miden's per-link "payment result" notification), built from `MIDEN_PAYMENT_CALLBACK_URL` or `PUBLIC_API_URL` and sent only when it is a public https URL. An unsigned request is acknowledged with 200, never processed, and its field names (not values) are logged.
          *     The backend verifies the HMAC-SHA256 signature, deduplicates the event, and queues it for processing.
          *     Once processed, the payment status in the database is updated to `PAID` or `FAILED`.
          *
          *     **This is why polling `GET /payments/{paymentId}` eventually returns `PAID`.**
          *
          *     **Signature header:** `x-signature` — 64-character lowercase HMAC-SHA256 hex.
-         *     **Signed over:** `${eventId}&${eventTime}` from the payload body.
+         *     **Signed over:** `${eventId}&${eventTime}` from the payload body. The rest of the body (reference, amount, status) is NOT covered by Miden's signature.
+         *
+         *     **Unverifiable webhooks as a hint (`MIDEN_WEBHOOK_HINT`, off by default):** a Miden webhook whose signature can't be verified is still rejected (401) and its body is never trusted. When on, its reference only tells us which payment to check with Miden's API right away (the same lookup as the return-page verify); only Miden's answer can mark it paid. Only our own PENDING Miden payments are checked, once per eventId, at most 30 a minute.
+         *
+         *     **Confirmation with Miden (`MIDEN_WEBHOOK_CONFIRM`, off by default):** when on, a webhook never marks a payment `PAID` on its own word. The worker asks Miden (Get Collections, the same lookup as the fallback verify) and finalizes Miden's answer, status and amount. If Miden has no record yet, or cannot be reached, the payment stays `PENDING` and is re-checked after 1 and 5 minutes, then by the reconcile sweep. A reported decline Miden has no record of is still recorded `FAILED`. When off, the payment is finalized from the webhook body, as before.
          *
          *     **Response body reflects what actually happened**, not just a bare acknowledgement:
          *     - No signature header at all → `200 { received: false, reason: '...' }` — treated as a reachability probe (Miden's own webhook-subscribe endpoint pings this URL before accepting a registration), never as a real event.
@@ -10846,7 +10850,13 @@ export interface paths {
         };
         /**
          * Payment circuit breaker status (staff)
-         * @description Returns the current state of the payment circuit breaker.
+         * @description Returns the current state of the payment circuit breakers.
+         *
+         *     - `circuit` / `circuits.payment`: the checkout breaker. While it is `Open`, `POST /payments/initiate` returns 503.
+         *     - `circuits.paymentReads`: Miden's read-only payment lookups (verify and the background reconcile sweep). It opens on its own and never blocks checkout.
+         *     - `circuits.db`: the database breaker around payment reads and writes.
+         *
+         *     A breaker opens after 3 failed gateway calls in a row and lets one trial call through after 30 seconds. A 4xx reply from Miden (other than 408/429) is not retried, because the same request gets the same answer, but it still counts as a failure.
          *
          *     | State | Meaning |
          *     |---|---|
@@ -10877,6 +10887,23 @@ export interface paths {
                              * @enum {string}
                              */
                             circuit: "Closed" | "Open" | "HalfOpen";
+                            circuits: {
+                                /**
+                                 * @example Closed
+                                 * @enum {string}
+                                 */
+                                payment: "Closed" | "Open" | "HalfOpen";
+                                /**
+                                 * @example Closed
+                                 * @enum {string}
+                                 */
+                                paymentReads: "Closed" | "Open" | "HalfOpen";
+                                /**
+                                 * @example Closed
+                                 * @enum {string}
+                                 */
+                                db: "Closed" | "Open" | "HalfOpen";
+                            };
                         };
                     };
                 };
@@ -11111,6 +11138,12 @@ export interface paths {
                          * @example https://hard-berty-elijay-27db4d69.koyeb.app
                          */
                         baseUrl: string;
+                        /**
+                         * Format: uri
+                         * @description Optional https URL for Miden's required "card transaction authorization URL" (a card-issuing feature we don't use; Miden only checks that it answers). Default: FRONTEND_URL/payment/callback, which Miden refused with code 119 on 2026-12-01. Any https URL that answers works, e.g. our own webhook URL.
+                         * @example https://api.technocratng.com/api/v1/payments/webhook/miden
+                         */
+                        authorizationUrl?: string;
                     };
                 };
             };
@@ -11154,7 +11187,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Miden rejected the registration — see responseMessage in the response body. */
+                /** @description Miden rejected the registration. The body carries Miden's own reply, `miden: { status, responseCode, responseMessage }` (e.g. code 119 "Invalid Card Transaction Authorization Url"), never our credentials. */
                 502: {
                     headers: {
                         [name: string]: unknown;
@@ -11184,9 +11217,7 @@ export interface paths {
          *
          *     Does NOT create a new transaction, and does not depend on scanning Get Collections — Miden re-sends the exact original payload to your registered webhook URL, which this backend then processes exactly like a live delivery (including the eventId dedup check, so calling this twice for the same transaction is safe).
          *
-         *     **Requires Miden's OWN numeric transaction id(s)**, not your `providerReference`/`paymentId` — this is the `id` field on a record from Get Collections (Cards). Find it by looking up the transaction in Miden's dashboard, or from a prior `GET /verify/{reference}` scan diagnostics dump.
-         *
-         *     Unconfirmed against Virtual Account (bank transfer) collections — Miden's docs for this endpoint don't specify whether it accepts VA transaction ids the same way.
+         *     **Requires Miden's OWN `transactionReference` string(s)**, not your `providerReference`/`paymentId` — the `transactionReference` field on a Get Collections record (Cards or Virtual Account). Get it from `GET /miden/lookup/{reference}` (`data.rawResponse.transactionReference`) or Miden's dashboard. At most 50 per call.
          */
         post: {
             parameters: {
@@ -11199,13 +11230,12 @@ export interface paths {
                 content: {
                     "application/json": {
                         /**
-                         * @description Miden's own numeric transaction id(s) — NOT this app's providerReference/paymentId.
+                         * @description Miden's own transactionReference string(s) — NOT this app's providerReference/paymentId. Max 50.
                          * @example [
-                         *       516871,
-                         *       509754
+                         *       "MDN-TXN-0001"
                          *     ]
                          */
-                        transactionIds: number[];
+                        transactionReferences: string[];
                     };
                 };
             };
@@ -11257,6 +11287,80 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payments/miden/webhooks/failed-samples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recent Miden webhooks that failed signature verification (SUPER_ADMIN)
+         * @description The last 5 Miden webhooks that failed signature verification, exactly as received, for Miden support: the body (text and base64, so no byte is lost), the `x-signature` header, and the body's eventId/eventTime.
+         *
+         *     Filled only while `MIDEN_WEBHOOK_LOG_RAW` is on; entries expire after 24 hours. The body holds payment data, so turn the switch on for a test payment and off again. Never contains the webhook hash.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Stored samples, newest first. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            success: true;
+                            data: {
+                                /** @description Whether MIDEN_WEBHOOK_LOG_RAW is on right now. */
+                                captureEnabled: boolean;
+                                count: number;
+                                samples: {
+                                    /** Format: date-time */
+                                    receivedAt: string;
+                                    eventId: string | null;
+                                    eventTime: string | null;
+                                    xSignature: string;
+                                    bodyBytes: number;
+                                    bodyTruncated: boolean;
+                                    rawBody: string;
+                                    rawBodyBase64: string;
+                                }[];
+                            };
+                        };
+                    };
+                };
+                /** @description Staff login required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description SUPER_ADMIN only. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -12657,7 +12761,7 @@ export interface paths {
         };
         /**
          * Get single invoice
-         * @description Returns a single invoice with its line items, item reviews, and a chronological timeline. Customers can only view their own invoices; staff can view any.
+         * @description Returns a single invoice with its line items, item reviews, and a chronological timeline. Customers can only view their own invoices; staff need `invoices:read` and can then view any.
          */
         get: {
             parameters: {
@@ -12677,7 +12781,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Forbidden — not your invoice */
+                /** @description Forbidden — not your invoice, or staff without invoices:read */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -21444,7 +21548,7 @@ export interface paths {
          *     | `isActive` | `true` / `false` — staff only |
          *     | `isInStock` | `true` / `false` |
          *     | `minPrice` / `maxPrice` | Bound the result to `price` in this range, inclusive. Parts with `price: null` (price-on-request) never match a bounded range and are excluded, the same way they're pushed to the end by `sortBy=price_asc`/`price_desc`. |
-         *     | `q` | Full-text search across name, partNumber, description, partType |
+         *     | `q` | **Changed (ask 60):** every word must match, in any order, case-insensitive. Each word may match name, partNumber, description, partType, ownerSku or partId (`PRT-…`). Up to 8 words are used; only spaces acts as no `q`. `Kingston 32GB Desktop` finds "Kingston 32GB DDR5 5600 DIMM KCP556UD8-32 Desktop RAM". |
          *     | `createdByStaffId` | Filter to a specific uploader (UUID) |
          *     | `createdFrom` | ISO 8601 datetime — parts created at or after this timestamp |
          *     | `createdTo` | ISO 8601 datetime — parts created at or before this timestamp |
@@ -26957,6 +27061,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/rewards/staff/{staffId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One uploader's rewards (for managers)
+         * @description NEW (ask 55). The same body as `GET /me`, for the given staff member: `openMonth` is always present (zero counts when there is nothing yet), and `statements` are their closed months, newest first. Replaces one `GET /?month=` call per month on the per-uploader page.
+         *
+         *     **Permission:** `rewards:manage` or `rewards:pay` (SUPER_ADMIN always).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    staffId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description That staff member's rewards. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            success: true;
+                            data: {
+                                openMonth: components["schemas"]["RewardRow"];
+                                statements: components["schemas"]["RewardRow"][];
+                            };
+                        };
+                    };
+                };
+                /** @description `INVALID_ID`: staffId is not a UUID. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RewardError"];
+                    };
+                };
+                /** @description No valid staff JWT. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Missing `rewards:manage` and `rewards:pay`. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RewardError"];
+                    };
+                };
+                /** @description `STAFF_NOT_FOUND`: no staff member has that id. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RewardError"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/rewards/statements/{id}/adjustment": {
         parameters: {
             query?: never;
@@ -26972,7 +27160,7 @@ export interface paths {
         head?: never;
         /**
          * Adjust a closed statement
-         * @description Sets (replaces) the signed adjustment and its reason. Not allowed once paid.
+         * @description Sets (replaces) the signed adjustment and its reason. Not allowed once paid, and never on your own statement (SUPER_ADMIN excepted).
          *
          *     **Permission:** `rewards:manage`.
          */
@@ -27028,7 +27216,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Missing `rewards:manage`. */
+                /** @description Missing `rewards:manage`, or `REWARD_SELF_APPROVAL`: the statement is the caller's own. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -27077,7 +27265,7 @@ export interface paths {
         put?: never;
         /**
          * Mark a closed statement paid
-         * @description Records that payroll paid it. A paid statement can no longer be adjusted or paid again.
+         * @description Records that payroll paid it. A paid statement can no longer be adjusted or paid again. You cannot mark your own statement paid (SUPER_ADMIN excepted).
          *
          *     **Permission:** `rewards:pay`.
          */
@@ -27133,7 +27321,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Missing `rewards:pay`. */
+                /** @description Missing `rewards:pay`, or `REWARD_SELF_APPROVAL`: the statement is the caller's own. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -30867,7 +31055,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a DRAFT or SCHEDULED campaign
-         * @description Staff. Requires `huntCampaigns:write`. Removes every hunt deal's pending BullMQ jobs and its underlying Deal (via the existing deleteDeal) before deleting the campaign — no orphaned rows, no stray scheduled jobs.
+         * @description Staff. Requires `huntCampaigns:write`. Deletes the campaign, its hunt deals and their DRAFT/SCHEDULED Deals in one transaction (an ENDED Deal is kept for history), then removes their pending BullMQ jobs. All or nothing: if any part fails, the campaign, its drops and their deals all stay.
          */
         delete: {
             parameters: {
@@ -30887,7 +31075,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Campaign is ACTIVE or ENDED */
+                /** @description `HUNT_CAMPAIGN_NOT_EDITABLE`: campaign is ACTIVE or ENDED. `DEAL_NOT_DELETABLE`: a drop's deal is ACTIVE. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -30952,7 +31140,7 @@ export interface paths {
         post?: never;
         /**
          * Delete one hunt deal
-         * @description Staff. Requires `huntCampaigns:write`. Same DRAFT/SCHEDULED + OPEN restriction as the edit route.
+         * @description Staff. Requires `huntCampaigns:write`. Same DRAFT/SCHEDULED + OPEN restriction as the edit route. Deletes the hunt deal and its DRAFT/SCHEDULED Deal in one transaction, then removes its pending jobs. The last drop of a campaign cannot be removed: delete the campaign instead.
          */
         delete: {
             parameters: {
@@ -30973,7 +31161,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Not editable */
+                /** @description `HUNT_CAMPAIGN_NOT_EDITABLE`, `HUNT_DEAL_NOT_EDITABLE` (held or claimed), `HUNT_DEAL_LAST_DROP` (the only drop left), or `DEAL_NOT_DELETABLE` (its deal is ACTIVE). */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -31856,7 +32044,7 @@ export interface components {
             /** @enum {boolean} */
             success: false;
             /** @enum {string} */
-            code: "INVALID_MONTH" | "INVALID_PAID_AT" | "REWARD_NEGATIVE_TOTAL" | "REWARD_ALREADY_PAID" | "REWARD_STATEMENT_NOT_FOUND" | "INSUFFICIENT_PERMISSION";
+            code: "INVALID_MONTH" | "INVALID_PAID_AT" | "REWARD_NEGATIVE_TOTAL" | "REWARD_ALREADY_PAID" | "REWARD_STATEMENT_NOT_FOUND" | "INSUFFICIENT_PERMISSION" | "REWARD_SELF_APPROVAL" | "INVALID_ID" | "STAFF_NOT_FOUND";
             message: string;
             /** @description REWARD_NEGATIVE_TOTAL: { computedAmount, adjustment, minAdjustment }. */
             details?: {

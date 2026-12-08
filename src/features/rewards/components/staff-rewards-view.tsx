@@ -8,6 +8,7 @@ import { AppIcon } from "@/components/shared/app-icon";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ApiError } from "@/lib/api/error";
 import { usePermissions } from "@/lib/auth/use-permissions";
 
 import { useStaffRewardHistory } from "../api/rewards.queries";
@@ -30,7 +31,11 @@ export function StaffRewardsView({ staffId }: { staffId: string }) {
   const [adjusting, setAdjusting] = useState<RewardRow | null>(null);
   const [paying, setPaying] = useState<RewardRow | null>(null);
 
-  const name = history.rows[0] ? staffName(history.rows[0]) : "Uploader";
+  const name = history.staff ? staffName({ staff: history.staff }) : "Uploader";
+  // 400 INVALID_ID or 404 STAFF_NOT_FOUND: a retry will not help.
+  const unknownStaff =
+    history.error instanceof ApiError &&
+    (history.error.status === 404 || history.error.status === 400);
 
   return (
     <PageContainer>
@@ -55,6 +60,10 @@ export function StaffRewardsView({ staffId }: { staffId: string }) {
         <RewardsLoading />
       ) : !allowed ? (
         <RewardsNoAccess />
+      ) : unknownStaff ? (
+        <Card className="py-10 text-center text-sm text-muted-foreground">
+          No staff member has this id. Open the uploader from the team page.
+        </Card>
       ) : history.isError ? (
         <RewardsError title="Couldn't load this uploader's rewards" onRetry={history.refetch} />
       ) : history.rows.length === 0 ? (

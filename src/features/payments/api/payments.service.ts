@@ -97,11 +97,13 @@ export const paymentsService = {
       ),
     ),
 
-  resendMidenWebhook: (transactionIds: number[]) =>
+  // Backend 3040d57 switched the body to Miden's own transactionReference
+  // strings; the OpenAPI docs (and so api.d.ts) still say numeric ids.
+  resendMidenWebhook: (transactionReferences: string[]) =>
     withCsrf((headers) =>
       api.post<MidenWebhookResendResponse>(
         API_ENDPOINTS.payments.midenWebhooksResend,
-        { transactionIds },
+        { transactionReferences },
         { headers },
       ),
     ),

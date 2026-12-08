@@ -347,6 +347,8 @@ export const API_ENDPOINTS = {
       rate: endpoint("/v1/analytics/rewards/rate"),
       months: endpoint("/v1/analytics/rewards/months"),
       me: endpoint("/v1/analytics/rewards/me"),
+      staff: (staffId: string) =>
+        endpoint(`/v1/analytics/rewards/staff/${staffId}`),
       adjustment: (id: string) =>
         endpoint(`/v1/analytics/rewards/statements/${id}/adjustment`),
       paid: (id: string) =>

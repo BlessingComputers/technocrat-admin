@@ -139,8 +139,8 @@ export function useRegisterMidenWebhook() {
 
 export function useResendMidenWebhook() {
   return useMutation({
-    mutationFn: (transactionIds: number[]) =>
-      paymentsService.resendMidenWebhook(transactionIds),
+    mutationFn: (transactionReferences: string[]) =>
+      paymentsService.resendMidenWebhook(transactionReferences),
     onSuccess: (data) => {
       toast.success(data.responseMessage || "Resend requested");
     },

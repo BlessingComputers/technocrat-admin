@@ -23,6 +23,8 @@ import { useMarkRewardPaid } from "../api/rewards.queries";
 import {
   formatRewardMonth,
   isAlreadyPaidError,
+  isSelfApprovalError,
+  SELF_APPROVAL_MESSAGE,
   staffName,
   todayLocal,
 } from "../model/reward-rules";
@@ -83,7 +85,11 @@ function PaidForm({ row, onClose }: { row: RewardRow; onClose: () => void }) {
             onClose();
             return;
           }
-          setError(getErrorMessage(err, "Couldn't mark this paid."));
+          setError(
+            isSelfApprovalError(err)
+              ? SELF_APPROVAL_MESSAGE
+              : getErrorMessage(err, "Couldn't mark this paid."),
+          );
         },
       },
     );

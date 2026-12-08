@@ -45,11 +45,18 @@ function fallbackForStatus(status: number, data: unknown): string | null {
   }
 }
 
-/** Pull a `message` string out of an ApiError's unknown `data` payload. */
+/**
+ * Pull a `message` string out of an ApiError's unknown `data` payload. Falls
+ * back to `error`: the payment module's domainGuard answers 403s as
+ * `{ error: "Origin not permitted" }`, which a generic "no permission" toast
+ * would otherwise hide.
+ */
 function messageFromData(data: unknown): string {
-  if (data && typeof data === "object" && "message" in data) {
-    const m = (data as { message?: unknown }).message;
-    if (typeof m === "string") return m;
+  if (data && typeof data === "object") {
+    for (const key of ["message", "error"] as const) {
+      const m = (data as Record<string, unknown>)[key];
+      if (typeof m === "string" && m) return m;
+    }
   }
   return "";
 }

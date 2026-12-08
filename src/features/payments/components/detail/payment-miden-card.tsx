@@ -19,21 +19,34 @@ interface PaymentMidenCardProps {
 /**
  * Diagnostic tools for a stuck payment: look up its state directly on Miden
  * (bypasses this app's DB entirely), and force a webhook resend once you have
- * Miden's own numeric transaction id from the lookup result
+ * Miden's own transactionReference from the lookup result
  * (PAYMENTS-BACKEND-CONTRACT.md §2 — `miden/lookup` and `miden/webhooks/resend`).
  */
 export function PaymentMidenCard({ payment }: PaymentMidenCardProps) {
   const [reference, setReference] = useState(
     payment.providerReference || "",
   );
-  const [transactionIds, setTransactionIds] = useState("");
+  const [transactionReferences, setTransactionReferences] = useState("");
   const lookup = useLookupMidenTransaction();
   const resend = useResendMidenWebhook();
 
-  const parsedIds = transactionIds
+  const parsedReferences = transactionReferences
     .split(",")
-    .map((s) => Number(s.trim()))
-    .filter((n) => Number.isFinite(n) && n > 0);
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  // The lookup result carries Miden's own transactionReference at
+  // rawResponse.transactionReference: prefill resend with it.
+  const runLookup = () =>
+    lookup.mutate(reference, {
+      onSuccess: (data) => {
+        const raw = data.rawResponse as
+          { transactionReference?: unknown } | undefined;
+        if (typeof raw?.transactionReference === "string") {
+          setTransactionReferences(raw.transactionReference);
+        }
+      },
+    });
 
   return (
     <Card className="p-6 space-y-5">
@@ -50,13 +63,13 @@ export function PaymentMidenCard({ payment }: PaymentMidenCardProps) {
           <Input
             value={reference}
             onChange={(e) => setReference(e.target.value)}
-            placeholder="Miden reference, not providerReference"
+            placeholder="MDN-... providerReference or Miden's own reference"
             className="rounded-lg bg-muted/50 border-border font-mono text-xs"
           />
           <Button
             variant="outline"
             disabled={!reference || lookup.isPending}
-            onClick={() => lookup.mutate(reference)}
+            onClick={runLookup}
             className="shrink-0"
           >
             {lookup.isPending ? "Looking up..." : "Lookup"}
@@ -71,28 +84,28 @@ export function PaymentMidenCard({ payment }: PaymentMidenCardProps) {
 
       <div className="border-t border-border/60 pt-5 space-y-2">
         <Label className="text-xs font-medium text-muted-foreground ml-1">
-          Resend webhook (Miden numeric transaction id, comma-separated)
+          Resend webhook (Miden transaction reference, comma-separated)
         </Label>
         <div className="flex gap-2">
           <Input
-            value={transactionIds}
-            onChange={(e) => setTransactionIds(e.target.value)}
-            placeholder="516871, 509754"
+            value={transactionReferences}
+            onChange={(e) => setTransactionReferences(e.target.value)}
+            placeholder="20261130e256beef..., 20261129a1b2..."
             className="rounded-lg bg-muted/50 border-border font-mono text-xs"
           />
           <Button
             variant="outline"
-            disabled={parsedIds.length === 0 || resend.isPending}
-            onClick={() => resend.mutate(parsedIds)}
+            disabled={parsedReferences.length === 0 || resend.isPending}
+            onClick={() => resend.mutate(parsedReferences)}
             className="shrink-0"
           >
             {resend.isPending ? "Sending..." : "Resend"}
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">
-          Safe to call twice for the same transaction (deduped on delivery).
-          Requires Miden&apos;s own id, not this app&apos;s payment or
-          provider reference.
+          Safe to call twice for the same transaction (deduped on delivery). Use
+          Miden&apos;s own <code>transactionReference</code>; a lookup fills it
+          in. Not this app&apos;s MDN-... provider reference.
         </p>
       </div>
     </Card>

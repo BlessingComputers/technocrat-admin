@@ -85,6 +85,11 @@ export interface MidenWebhookRegisterResponse {
 export interface MidenWebhookResendResponse {
   isSuccessful: true;
   responseMessage: string;
+  results?: Array<{
+    transactionReference: string;
+    status: string;
+    reason: string | null;
+  }>;
 }
 
 /**

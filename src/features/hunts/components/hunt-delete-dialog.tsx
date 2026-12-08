@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { getErrorMessage } from "@/lib/api/error-message";
+import { huntDeleteErrorMessage } from "../utils/hunt-errors";
 
 import { useDeleteHuntCampaign } from "../api/hunts.queries";
 import type { HuntCampaign } from "../types/hunts";
@@ -44,7 +44,9 @@ export function HuntDeleteDialog({
         router.push("/pricing/hunts");
       },
       onError: (err) =>
-        toast.error(getErrorMessage(err, "Couldn’t delete this campaign.")),
+        toast.error(
+          huntDeleteErrorMessage(err, "campaign", "Couldn’t delete this campaign."),
+        ),
     });
 
   return (

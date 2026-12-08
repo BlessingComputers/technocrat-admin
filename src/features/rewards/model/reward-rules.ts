@@ -92,14 +92,17 @@ export function previewFinalAmount(computed: number, input: string): number | nu
 }
 
 /**
- * One uploader's row from each loaded month, in the months' order (newest
- * first). Months where they did no counted work have no row and drop out.
+ * One uploader's months for the table, newest first, from
+ * `GET /rewards/staff/{staffId}` (ask 55): the open month, then the closed
+ * ones. The open month always comes back, with zero counts when the uploader
+ * did nothing yet; it is left out then, as the month list leaves them out.
  */
-export function staffHistory<R extends { staff: { id: string } }>(
-  months: { statements: R[] }[],
-  staffId: string,
-): R[] {
-  return months.flatMap((m) => m.statements.filter((r) => r.staff.id === staffId));
+export function staffHistory<
+  R extends { products: number; parts: number; updates: number },
+>(data: { openMonth: R; statements: R[] }): R[] {
+  const open = data.openMonth;
+  const counted = open.products + open.parts + open.updates > 0;
+  return counted ? [open, ...data.statements] : data.statements;
 }
 
 /** An empty list means no access: the team page shows the "No access" card. */
@@ -110,6 +113,21 @@ export function visibleTeamTabs(perms: {
   if (!perms.canAnyInGroup(["rewards"])) return [];
   return perms.can("rewards:manage") ? ["uploaders", "rates"] : ["uploaders"];
 }
+
+/**
+ * 403 `REWARD_SELF_APPROVAL`: the caller tried to adjust or pay their own
+ * statement. Only a super admin may.
+ */
+export function isSelfApprovalError(err: unknown): boolean {
+  return (
+    err instanceof ApiError &&
+    err.status === 403 &&
+    (err.data as { code?: unknown } | null)?.code === "REWARD_SELF_APPROVAL"
+  );
+}
+
+export const SELF_APPROVAL_MESSAGE =
+  "You can't adjust or pay your own reward. Ask another manager to do it.";
 
 /** 409 = another manager adjusted or paid the row first. */
 export function isAlreadyPaidError(err: unknown): boolean {
