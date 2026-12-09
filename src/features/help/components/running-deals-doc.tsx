@@ -257,12 +257,12 @@ export function RunningDealsDoc() {
           the numbers stay on the page afterwards even if the detail of which rows
           failed does not survive a reload.
         </Callout>
-        <Callout tone="warn" title="Some products stop at their cost price">
-          The system does not sell a product below the cost price recorded on
-          it. If the price check says products stop at their cost price, those
-          products show a smaller discount, or none when the cost price is the
-          same as the price. The cost price also feeds the margin figures, so
-          change it only to make it correct. A fix is with the backend team.
+        <Callout tone="warn" title="A deal can sell below the cost price">
+          A deal does not stop at the cost price recorded on a product, so a
+          large discount can sell it at a loss. The price check lists every item
+          that would sell below its recorded cost. Check the percentage and the
+          cost price of those items before you start. The cost price also feeds
+          the margin figures, so change it only to make it correct.
         </Callout>
       </Section>
 

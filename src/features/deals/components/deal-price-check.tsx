@@ -15,9 +15,11 @@ import type { PriceCheck, PriceCheckItem } from "../utils/deal-price-check";
  * before Start deal moves prices:
  *
  * - a typo, such as 72% for 27%, by the lowest price and the largest cuts;
- * - products the cost floor holds at cost price, which show a smaller
- *   discount or none (backend ask 63, #358). Once #358 ships, the same check
- *   shows items that would sell below their recorded cost instead.
+ * - items that would sell below their recorded cost. Since backend ask 63
+ *   (#358) a deal skips the cost floor, so a large cut can sell at a loss.
+ *
+ * The "stop at their cost price" list only fills on a backend that still
+ * floors deal prices at cost (before #358); then it says to tell the tech team.
  */
 export function DealPriceCheck({ deal }: { deal: Deal }) {
   const { data, isLoading, isError, error, refetch, isFetching } = useDealPriceCheck(deal);
@@ -82,10 +84,10 @@ function PriceCheckBody({ check }: { check: PriceCheck }) {
           title={`${check.heldAtCost.length} of ${check.items.length} products stop at their cost price`}
           items={check.heldAtCost}
         >
-          The backend does not sell a product below its recorded cost price.
-          Customers see a smaller discount on these products, or no discount
-          when the cost price equals the base price. A fix is with the backend
-          team (#358). Until it ships, correct a cost price only if it is wrong.
+          The backend held these products at their recorded cost price.
+          Customers see a smaller discount on them, or no discount when the
+          cost price equals the base price. A deal should not stop at the cost
+          price, so tell the tech team. Correct a cost price only if it is wrong.
         </Callout>
       )}
 
