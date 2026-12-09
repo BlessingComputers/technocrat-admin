@@ -17,7 +17,8 @@ import { AppIcon } from "@/components/shared/app-icon";
 import { cn } from "@/lib/utils/cn";
 import { formatPrice } from "@/lib/utils/format";
 import { getErrorMessage } from "@/lib/api/error-message";
-import { useParts, useBulkLinkParts } from "../api/parts.queries";
+import { BULK_PRICE_CONCURRENCY, runLimited } from "@/lib/utils/bulk-price";
+import { useParts, useLinkPart } from "../api/parts.queries";
 
 interface AttachPartDialogProps {
   productId: string;
@@ -27,7 +28,13 @@ interface AttachPartDialogProps {
   linkedPartIds: string[];
 }
 
-/** Search the existing parts catalog and link a selection to this product. */
+/**
+ * Search the existing parts catalog and link a selection to this product.
+ * Inactive parts are listed too: new uploads land as drafts, and a draft part
+ * that fits this product must be attachable, or staff upload it again.
+ * One link call per part (not `/parts/bulk`): the backend credits a single
+ * link as an uploader update and, for now, skips bulk rows (ask 66).
+ */
 export function AttachPartDialog({
   productId,
   open,
@@ -36,11 +43,12 @@ export function AttachPartDialog({
 }: AttachPartDialogProps) {
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [attaching, setAttaching] = useState(false);
   const { data, isLoading } = useParts(
-    { search: search || undefined, limit: 10, isActive: true },
+    { search: search || undefined, limit: 10 },
     { enabled: open },
   );
-  const bulkLink = useBulkLinkParts();
+  const { mutateAsync: linkPart } = useLinkPart();
 
   const linked = new Set(linkedPartIds);
   const results = data?.data ?? [];
@@ -58,29 +66,42 @@ export function AttachPartDialog({
     setSearch("");
   };
 
-  const handleAttach = () => {
+  // Parts that failed stay selected, so staff can try again.
+  const handleAttach = async () => {
     if (selected.size === 0) return;
-    const promise = bulkLink.mutateAsync({
-      productId,
-      data: { parts: [...selected].map((partId) => ({ partId, sortOrder: 0 })) },
-    });
-    toast.promise(promise, {
-      loading: `Attaching ${selected.size} part(s)…`,
-      success: `${selected.size} part(s) attached`,
-      error: (err) => getErrorMessage(err, "Failed to attach parts"),
-    });
-    promise
-      .then(() => {
-        reset();
-        onOpenChange(false);
-      })
-      .catch(() => {});
+    const ids = [...selected];
+    setAttaching(true);
+    const toastId = toast.loading(`Attaching ${ids.length} part(s)…`);
+    const settled = await runLimited(ids, BULK_PRICE_CONCURRENCY, (partId) =>
+      linkPart({ productId, data: { partId, sortOrder: 0 } }),
+    );
+    setAttaching(false);
+    const failed = ids.filter((_, i) => settled[i].status === "rejected");
+    if (failed.length === 0) {
+      toast.success(`${ids.length} part(s) attached`, { id: toastId });
+      reset();
+      onOpenChange(false);
+      return;
+    }
+    const firstError = settled.find((r) => r.status === "rejected");
+    const reason = getErrorMessage(
+      firstError?.status === "rejected" ? firstError.reason : undefined,
+      "Failed to attach parts",
+    );
+    toast.error(
+      failed.length === ids.length
+        ? reason
+        : `${ids.length - failed.length} of ${ids.length} part(s) attached. ${reason}`,
+      { id: toastId },
+    );
+    setSelected(new Set(failed));
   };
 
   return (
     <Dialog
       open={open}
       onOpenChange={(o) => {
+        if (attaching) return;
         if (!o) reset();
         onOpenChange(o);
       }}
@@ -155,6 +176,11 @@ export function AttachPartDialog({
                       {p.partType ? ` · ${p.partType}` : ""}
                     </p>
                   </div>
+                  {!p.isActive && !isLinked && (
+                    <Badge variant="muted" className="shrink-0 text-xs">
+                      Inactive
+                    </Badge>
+                  )}
                   <div className="shrink-0 font-mono text-xs font-medium tabular-nums text-muted-foreground">
                     {p.price == null ? "—" : formatPrice(p.price)}
                   </div>
@@ -182,15 +208,15 @@ export function AttachPartDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={attaching}>
             Cancel
           </Button>
           <Button
-            onClick={handleAttach}
-            disabled={selected.size === 0 || bulkLink.isPending}
+            onClick={() => void handleAttach()}
+            disabled={selected.size === 0 || attaching}
             className="font-semibold"
           >
-            {bulkLink.isPending && (
+            {attaching && (
               <AppIcon icon="solar:refresh-linear" className="mr-2 size-4 animate-spin" />
             )}
             Attach{selected.size > 0 ? ` ${selected.size}` : ""}

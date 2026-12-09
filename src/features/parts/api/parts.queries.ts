@@ -8,6 +8,7 @@ import { PRICE_AGE_QUERY_KEY } from "@/lib/utils/price-age";
 import { refreshCatalogEditViews } from "@/lib/utils/catalog-edit-refresh";
 import { BULK_PRICE_CONCURRENCY, runLimited } from "@/lib/utils/bulk-price";
 import { partsService } from "./parts.service";
+import type { PartCandidate } from "../utils/part-duplicates";
 import { partTaxonomyService } from "./taxonomy.service";
 import type {
   BulkCreatePartsDto,
@@ -312,6 +313,14 @@ export function useBulkLinkParts() {
         queryKey: partKeys.productParts(variables.productId),
       });
     },
+  });
+}
+
+/** Duplicate check before a create: existing parts that look like each new one. */
+export function useFindPartDuplicates() {
+  return useMutation({
+    mutationFn: (candidates: readonly PartCandidate[]) =>
+      partsService.findDuplicates(candidates),
   });
 }
 

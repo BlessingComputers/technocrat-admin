@@ -518,8 +518,11 @@ export const helpDocs: HelpDoc[] = [
       "stock",
       "photos",
       "attach",
+      "duplicate",
+      "already exists",
+      "update credit",
     ],
-    updated: "2026-07-24",
+    updated: "2026-12-09",
   },
 ];
 

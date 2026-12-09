@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   useForm,
   useWatch,
@@ -28,6 +28,8 @@ import {
   useLinkPart,
   useBulkUploadPartImages,
   useConfirmPartPrices,
+  useFindPartDuplicates,
+  useProductParts,
 } from "../../api/parts.queries";
 import type { PartDetail, PreUploadedPartImage } from "../../types/parts";
 import {
@@ -45,6 +47,11 @@ import { PartSpecificationsSection } from "./part-specifications-section";
 import { PartStatusSection } from "./part-status-section";
 import { PartImageSection } from "./part-image-section";
 import { PartRestoreModal } from "../bulk/part-restore-modal";
+import {
+  DuplicatePartsDialog,
+  type DuplicateReviewItem,
+} from "../duplicate-parts-dialog";
+import type { DuplicateDecision } from "../../utils/part-duplicates";
 import {
   partDraftStore,
   type LoadedPartDraft,
@@ -78,6 +85,26 @@ export function PartForm({ initialData, productContext }: PartFormProps) {
   const linkMutation = useLinkPart();
   const bulkUploadMutation = useBulkUploadPartImages();
   const confirmPrices = useConfirmPartPrices();
+  const findDuplicates = useFindPartDuplicates();
+  const { data: productParts } = useProductParts(
+    isEditing ? undefined : productContext?.productId,
+  );
+  const linkedPartIds = useMemo(
+    () =>
+      new Set(
+        Object.values(productParts ?? {})
+          .flat()
+          .map((l) => l.part.id),
+      ),
+    [productParts],
+  );
+
+  // Duplicate check (create only): a new part that looks like an existing one
+  // waits here until staff choose to attach the existing part or create anyway.
+  const [review, setReview] = useState<{
+    values: PartFormValues;
+    item: DuplicateReviewItem;
+  } | null>(null);
 
   // "Price still correct" without a fake edit (ask 42). Takes the DB id.
   // defaultValues are read once, so the refetch keeps unsaved changes.
@@ -184,6 +211,56 @@ export function PartForm({ initialData, productContext }: PartFormProps) {
       return;
     }
 
+    const candidate = { name: values.name, partNumber: values.partNumber ?? "" };
+    let found: Awaited<ReturnType<typeof findDuplicates.mutateAsync>>;
+    try {
+      found = await findDuplicates.mutateAsync([candidate]);
+    } catch {
+      found = { matches: [[]], failed: 1 };
+    }
+    if (found.failed > 0) {
+      toast.error("Could not check whether this part already exists.");
+    }
+    const matches = found.matches[0] ?? [];
+    if (matches.length > 0) {
+      setReview({
+        values,
+        item: { key: "part", ...candidate, matches },
+      });
+      return;
+    }
+    await createPart(values);
+  };
+
+  const onReviewConfirm = async (decisions: Record<string, DuplicateDecision>) => {
+    if (!review) return;
+    const decision = decisions[review.item.key];
+    if (decision?.kind === "attach" && productContext) {
+      const promise = linkMutation.mutateAsync({
+        productId: productContext.productId,
+        data: { partId: decision.partId, sortOrder: 0 },
+      });
+      toast.promise(promise, {
+        loading: "Attaching the existing part…",
+        success: "Existing part attached to the product.",
+        error: (err) => getErrorMessage(err, "Failed to attach the part."),
+      });
+      try {
+        await promise;
+        partDraftStore.clear(draftScope);
+        setReview(null);
+        router.push(`/catalogues/${productContext.productId}`);
+      } catch {
+        // toast already surfaced the error; the dialog stays open
+      }
+      return;
+    }
+    const { values } = review;
+    setReview(null);
+    if (decision?.kind === "upload") await createPart(values);
+  };
+
+  const createPart = async (values: PartFormValues) => {
     const dto = toCreateDto(values);
 
     // Upload the queued images FIRST — one request per image so the section can
@@ -259,7 +336,9 @@ export function PartForm({ initialData, productContext }: PartFormProps) {
 
   const isPending = isEditing
     ? updateMutation.isPending
-    : createMutation.isPending ||
+    : findDuplicates.isPending ||
+      review !== null ||
+      createMutation.isPending ||
       linkMutation.isPending ||
       bulkUploadMutation.isPending ||
       imageUploadProgress !== null;
@@ -273,6 +352,21 @@ export function PartForm({ initialData, productContext }: PartFormProps) {
           savedAt={draft.pending?.savedAt ?? 0}
           onContinue={continueDraft}
           onDiscard={discardDraft}
+        />
+      )}
+
+      {review && (
+        <DuplicatePartsDialog
+          open
+          items={[review.item]}
+          productLabel={
+            productContext ? productContext.ownerSku || "this product" : undefined
+          }
+          linkedPartIds={linkedPartIds}
+          allowSkip={false}
+          busy={linkMutation.isPending}
+          onCancel={() => setReview(null)}
+          onConfirm={(d) => void onReviewConfirm(d)}
         />
       )}
 

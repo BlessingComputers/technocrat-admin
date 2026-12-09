@@ -1,6 +1,7 @@
 import { api } from "@/lib/api/client";
 import { API_ENDPOINTS } from "@/lib/api/endpoints";
 import { fxLinkedParam } from "@/lib/utils/fx-link";
+import { BULK_PRICE_CONCURRENCY, runLimited } from "@/lib/utils/bulk-price";
 import {
   confirmPricesInBatches,
   priceCheckedBefore,
@@ -30,6 +31,12 @@ import type {
   UpdatePartLinkDto,
   UploadedImageMeta,
 } from "../types/parts";
+import {
+  findPartMatches,
+  searchablePartNumber,
+  type PartCandidate,
+  type PartMatch,
+} from "../utils/part-duplicates";
 
 /**
  * Parts data access. The client unwraps the response envelope (ADR-0007), so
@@ -40,6 +47,16 @@ import type {
 const { parts, productParts } = API_ENDPOINTS.products;
 
 type QueryParams = Record<string, string | number | boolean | undefined>;
+
+/** Rows each duplicate lookup reads; the rules keep at most 5. */
+const DUPLICATE_SEARCH_LIMIT = 10;
+
+export interface DuplicateCheckResult {
+  /** Matches per candidate, in the candidates' order. */
+  matches: PartMatch<Part>[][];
+  /** Candidates whose lookup failed: they show no matches. */
+  failed: number;
+}
 
 function buildListParams(params?: PartsListParams): QueryParams {
   return {
@@ -232,4 +249,37 @@ export const partsService = {
 
   unlinkPart: (productId: string, partId: string) =>
     api.delete<void>(productParts.link(productId, partId)),
+
+  /**
+   * Existing parts that look like each new part, before a create. Searches the
+   * part number first, then the name when no part number matched. Inactive
+   * parts count too: uploads land as drafts. A few lookups at a time, for the
+   * backend's per-IP cap.
+   */
+  findDuplicates: async (
+    candidates: readonly PartCandidate[],
+  ): Promise<DuplicateCheckResult> => {
+    const search = async (q: string) =>
+      (
+        await api.get<PartsListEnvelope>(parts.list, {
+          params: buildListParams({ search: q, limit: DUPLICATE_SEARCH_LIMIT }),
+        })
+      ).data;
+
+    const settled = await runLimited(candidates, BULK_PRICE_CONCURRENCY, async (c) => {
+      const partNumber = searchablePartNumber(c);
+      const found = partNumber ? await search(partNumber) : [];
+      let matches = findPartMatches(c, found);
+      if (!matches.some((m) => m.reason === "partNumber") && c.name.trim().length >= 3) {
+        found.push(...(await search(c.name.trim())));
+        matches = findPartMatches(c, found);
+      }
+      return matches;
+    });
+
+    return {
+      matches: settled.map((r) => (r.status === "fulfilled" ? r.value : [])),
+      failed: settled.filter((r) => r.status === "rejected").length,
+    };
+  },
 };

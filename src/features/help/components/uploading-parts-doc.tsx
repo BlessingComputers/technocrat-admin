@@ -109,10 +109,22 @@ export function UploadingPartsDoc() {
             },
             {
               title: "Search and pick",
-              body: "Search by name or part number, tick the parts you want, and attach them. Parts already on this product are shown as greyed-out.",
+              body: "Search by name or part number, tick the parts you want, and attach them. Parts already on this product are shown as greyed-out. Parts that are not switched on yet show too, marked Inactive.",
             },
           ]}
         />
+        <Callout tone="tip" title="Attaching counts as an update">
+          Each part you attach earns one update toward your target and your
+          rewards. One part can fit many laptops and desktops: attach it to each
+          of them. Never upload the same part again.
+        </Callout>
+        <Callout tone="note" title="The admin warns you about copies">
+          When you save a new part, or upload a list, the admin looks for parts
+          that are already in the catalogue with the same part number or a very
+          similar name. If it finds one, it shows it and asks you to choose: use
+          the existing part, leave the new one out, or confirm that it is a
+          different part.
+        </Callout>
       </Section>
 
       {/* Bulk upload */}

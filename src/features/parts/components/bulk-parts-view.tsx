@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "react-hot-toast";
 
@@ -20,6 +20,9 @@ import {
   useBulkUploadPartImages,
   usePartBulkBatchStatus,
   useBulkLinkParts,
+  useFindPartDuplicates,
+  useLinkPart,
+  useProductParts,
 } from "../api/parts.queries";
 import type { UploadedImageMeta } from "../types/parts";
 import { chunkBySize } from "../utils/image-chunks";
@@ -31,6 +34,11 @@ import { AiPastePanel } from "./bulk/ai-paste-panel";
 import { BulkPartCard } from "./bulk/bulk-part-card";
 import { BulkPartResultModal } from "./bulk/bulk-part-result-modal";
 import { PartRestoreModal } from "./bulk/part-restore-modal";
+import {
+  DuplicatePartsDialog,
+  type DuplicateReviewItem,
+} from "./duplicate-parts-dialog";
+import type { DuplicateDecision } from "../utils/part-duplicates";
 import {
   applySellMarkup,
   buildBulkPartsPayload,
@@ -84,6 +92,18 @@ export function BulkPartsView({ productContext }: BulkPartsViewProps = {}) {
   const bulkCreate = useBulkCreateParts();
   const imageUpload = useBulkUploadPartImages();
   const { mutateAsync: linkParts } = useBulkLinkParts();
+  const { mutateAsync: linkPart } = useLinkPart();
+  const findDuplicates = useFindPartDuplicates();
+  const { data: productParts } = useProductParts(productContext?.productId);
+  const linkedPartIds = useMemo(
+    () =>
+      new Set(
+        Object.values(productParts ?? {})
+          .flat()
+          .map((l) => l.part.id),
+      ),
+    [productParts],
+  );
   const draftScope = productContext?.productId ?? "standalone";
 
   const [rows, setRows] = useState<BulkPartRow[]>([]);
@@ -95,6 +115,14 @@ export function BulkPartsView({ productContext }: BulkPartsViewProps = {}) {
     total: number;
   } | null>(null);
   const { data: batch } = usePartBulkBatchStatus(batchId);
+
+  // Duplicate check before upload: rows that look like existing parts wait
+  // here until staff choose, row by row, to attach, leave out or upload.
+  const [review, setReview] = useState<{
+    rows: BulkPartRow[];
+    items: DuplicateReviewItem[];
+  } | null>(null);
+  const [resolving, setResolving] = useState(false);
 
   // ── Draft persistence ──────────────────────────────────────────────
   const [draft, setDraft] = useState<{
@@ -184,7 +212,13 @@ export function BulkPartsView({ productContext }: BulkPartsViewProps = {}) {
   const batchTerminal =
     batch?.status === "completed" || batch?.status === "failed";
   const processing = batchId !== null && !batchTerminal;
-  const importBusy = imageUpload.isPending || bulkCreate.isPending || processing;
+  const importBusy =
+    imageUpload.isPending ||
+    bulkCreate.isPending ||
+    processing ||
+    findDuplicates.isPending ||
+    review !== null ||
+    resolving;
 
   // Product-scoped rows inherit the product's SKU + taxonomy where the row has none.
   const withProductDefaults = (r: BulkPartRow): BulkPartRow =>
@@ -305,11 +339,100 @@ export function BulkPartsView({ productContext }: BulkPartsViewProps = {}) {
       toast.error("No valid rows to upload");
       return;
     }
-    submittedRef.current = workingRows.map((r) => ({
+
+    const toastId = toast.loading(
+      `Checking ${workingRows.length} part(s) against the catalogue…`,
+    );
+    let found: Awaited<ReturnType<typeof findDuplicates.mutateAsync>>;
+    try {
+      found = await findDuplicates.mutateAsync(
+        workingRows.map((r) => ({ name: r.name, partNumber: r.partNumber })),
+      );
+    } catch {
+      found = { matches: workingRows.map(() => []), failed: workingRows.length };
+    }
+    if (found.failed > 0) {
+      toast.error(
+        `Could not check ${found.failed} part(s) for an existing copy.`,
+        { id: toastId },
+      );
+    } else {
+      toast.dismiss(toastId);
+    }
+
+    const items: DuplicateReviewItem[] = workingRows.flatMap((r, i) => {
+      const matches = found.matches[i] ?? [];
+      return matches.length > 0
+        ? [{ key: r.id, name: r.name, partNumber: r.partNumber, matches }]
+        : [];
+    });
+    if (items.length > 0) {
+      setReview({ rows: workingRows, items });
+      return;
+    }
+    await startUpload(workingRows);
+  };
+
+  const startUpload = async (rowsToUpload: BulkPartRow[]) => {
+    submittedRef.current = rowsToUpload.map((r) => ({
       id: r.id,
       name: r.name.trim(),
     }));
-    await runImageUploadAndSubmit(workingRows);
+    await runImageUploadAndSubmit(rowsToUpload);
+  };
+
+  /**
+   * Applies the review: attach the chosen existing parts (one link call each,
+   * so each earns the uploader an update), drop attached and left-out rows,
+   * and upload the rest. A row whose attach fails stays in the grid.
+   */
+  const onReviewConfirm = async (decisions: Record<string, DuplicateDecision>) => {
+    if (!review) return;
+    const kindOf = (r: BulkPartRow) => decisions[r.id]?.kind ?? "upload";
+    const failedIds = new Set<string>();
+
+    const toAttach = review.rows.filter((r) => kindOf(r) === "attach");
+    if (toAttach.length > 0 && productContext) {
+      setResolving(true);
+      const toastId = toast.loading(`Attaching ${toAttach.length} existing part(s)…`);
+      for (const r of toAttach) {
+        const d = decisions[r.id];
+        if (d?.kind !== "attach") continue;
+        try {
+          await linkPart({
+            productId: productContext.productId,
+            data: { partId: d.partId, sortOrder: 0 },
+          });
+        } catch {
+          failedIds.add(r.id);
+        }
+      }
+      setResolving(false);
+      const attached = toAttach.length - failedIds.size;
+      if (failedIds.size > 0) {
+        toast.error(
+          `${attached} of ${toAttach.length} existing part(s) attached. The rest stay in the list.`,
+          { id: toastId },
+        );
+      } else {
+        toast.success(`${attached} existing part(s) attached to the product`, {
+          id: toastId,
+        });
+      }
+    }
+
+    const dropped = review.rows.filter(
+      (r) => kindOf(r) !== "upload" && !failedIds.has(r.id),
+    );
+    if (dropped.length > 0) {
+      const droppedIds = new Set(dropped.map((r) => r.id));
+      revokeLocalImagePreviews(dropped);
+      setRows((prev) => prev.filter((r) => !droppedIds.has(r.id)));
+    }
+
+    const toUpload = review.rows.filter((r) => kindOf(r) === "upload");
+    setReview(null);
+    if (toUpload.length > 0) await startUpload(toUpload);
   };
 
   return (
@@ -342,6 +465,21 @@ export function BulkPartsView({ productContext }: BulkPartsViewProps = {}) {
         onContinue={continueDraft}
         onDiscard={discardDraft}
       />
+
+      {review && (
+        <DuplicatePartsDialog
+          open
+          items={review.items}
+          productLabel={
+            productContext ? productContext.ownerSku || "this product" : undefined
+          }
+          linkedPartIds={linkedPartIds}
+          allowSkip
+          busy={resolving}
+          onCancel={() => setReview(null)}
+          onConfirm={(d) => void onReviewConfirm(d)}
+        />
+      )}
 
       <AiPastePanel
         categories={categories}
