@@ -58,7 +58,9 @@ export function ProductPartsPanel({
 
   const confirmRemove = () => {
     if (!toRemove) return;
-    const promise = unlink.mutateAsync({ productId, partId: toRemove.partId });
+    // The DB id: the backend looks the link up by UUID, and the human
+    // `partId` (PRT-…) made it answer 500.
+    const promise = unlink.mutateAsync({ productId, partId: toRemove.id });
     toast.promise(promise, {
       loading: "Removing part…",
       success: "Part removed from product",

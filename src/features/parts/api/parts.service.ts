@@ -247,6 +247,7 @@ export const partsService = {
   ) =>
     api.patch<{ message: string }>(productParts.link(productId, partId), data),
 
+  /** `partId` is the part's DB id (UUID), not the human `PRT-…` id. */
   unlinkPart: (productId: string, partId: string) =>
     api.delete<void>(productParts.link(productId, partId)),
 
