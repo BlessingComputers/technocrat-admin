@@ -13,7 +13,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { AppIcon } from "@/components/shared/app-icon";
 import { PriceAgeBadge } from "@/components/shared/price-age-badge";
-import { formatPrice } from "@/lib/utils/format";
+import { PriceBreakdownCells } from "@/components/shared/price-breakdown-cells";
+import { priceBreakdown } from "@/lib/utils/price-breakdown";
 import { getProductSpecLine, getProductTitle } from "@/lib/utils/product-name";
 import type { ProductSummary } from "../types/products";
 import { SOURCE_LABEL } from "../constants/product-display";
@@ -43,11 +44,14 @@ export function ProductTableRow({
   // use: the name on the link, the specs on the line under it.
   const title = getProductTitle(p.name);
   const specLine = getProductSpecLine(p);
-  const isRange =
-    p.lowestPrice && p.highestPrice && p.lowestPrice !== p.highestPrice;
-  const priceText = isRange
-    ? `${formatPrice(p.lowestPrice)} – ${formatPrice(p.highestPrice)}`
-    : formatPrice(p.lowestPrice || 0);
+  // Base → markup → storefront, from every active variant. Rows without
+  // variantPrices (never on /products/all) fall back to the shelf range.
+  const breakdown = priceBreakdown(
+    p.variantPrices ??
+      [p.lowestPrice, p.highestPrice]
+        .filter((n): n is number => typeof n === "number" && n > 0)
+        .map((price) => ({ price })),
+  );
 
   const dateAdded = p.createdAt
     ? new Date(p.createdAt).toLocaleDateString("en-GB", {
@@ -139,10 +143,8 @@ export function ProductTableRow({
         </Badge>
       </TableCell>
 
-      {/* Pricing range */}
-      <TableCell className="font-mono font-semibold text-sm tracking-tight text-foreground tabular-nums">
-        {priceText}
-      </TableCell>
+      {/* Base price | Markup | Storefront price */}
+      <PriceBreakdownCells breakdown={breakdown} />
 
       {/* Stock level */}
       <TableCell>

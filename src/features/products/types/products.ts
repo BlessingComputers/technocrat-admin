@@ -213,6 +213,17 @@ export interface ProductSummary {
   primaryImage: string | null;
   lowestPrice: number;
   highestPrice: number;
+  /**
+   * One entry per active variant (`/products/all` only, not OpenSearch).
+   * `price` is the shelf price; `basePrice` is what staff typed, null on old
+   * rows. Admin-only view: the storefront must never show a markup.
+   */
+  variantPrices?: Array<{
+    id: string;
+    variantId: string;
+    price: number;
+    basePrice: number | null;
+  }>;
   availabilityStatus: string;
   /**
    * Product-level sourcing, when the list endpoint surfaces it. Sourcing lives

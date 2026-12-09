@@ -38,7 +38,7 @@ interface PartsTableProps {
 const HEAD =
   "font-semibold text-xs text-muted-foreground";
 
-const COL_SPAN = 8;
+const COL_SPAN = 10;
 
 export function PartsTable({
   parts,
@@ -64,7 +64,7 @@ export function PartsTable({
 
   return (
     <div className="w-full overflow-x-auto">
-      <Table className="min-w-[940px]">
+      <Table className="min-w-[1140px]">
         <TableHeader className="bg-primary/[0.04]">
           <TableRow className="border-b-border/60">
             <TableHead className="w-10 pl-4">
@@ -76,7 +76,14 @@ export function PartsTable({
             </TableHead>
             <TableHead className={HEAD}>Part Details</TableHead>
             <TableHead className={HEAD}>Type</TableHead>
-            <TableHead className={HEAD}>Pricing</TableHead>
+            <TableHead className={HEAD}>Base Price</TableHead>
+            <TableHead
+              className={HEAD}
+              title="Storefront price against base price. A minus is a discount or a running deal."
+            >
+              Markup
+            </TableHead>
+            <TableHead className={HEAD}>Storefront Price</TableHead>
             <TableHead className={HEAD}>Stock</TableHead>
             <TableHead
               className={HEAD}

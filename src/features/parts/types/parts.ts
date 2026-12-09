@@ -15,10 +15,15 @@ type Schemas = components["schemas"];
 // ── Response shapes ────────────────────────────────────────────────────
 
 /**
- * `priceCheckedAt` (ask 42) is on every part response but not in the spec's
- * `PartResponse`, so it is added here by hand.
+ * `priceCheckedAt` (ask 42) and `basePrice` are on every part response
+ * (backend `formatPart`) but not in the spec's `PartResponse`, so they are
+ * added here by hand. `basePrice` is null on parts saved before markup rules.
  */
-export type Part = Schemas["PartResponse"] & { priceCheckedAt: string };
+export type Part = Schemas["PartResponse"] & {
+  priceCheckedAt: string;
+  /** What PATCH `price` sets; `price` is this with the markup rule applied. */
+  basePrice?: number | null;
+};
 export type PartType = Schemas["PartTypeResponse"];
 /** Taxonomy reused by the part form/filters (parts can't import the products feature). */
 export type Category = Schemas["Category"];
@@ -44,8 +49,6 @@ export type PartDetail = Part & {
   subcategoryId?: string | null;
   brandId?: string;
   costPrice?: number | null;
-  /** What PATCH `price` sets; `price` is this with the markup rule applied. */
-  basePrice?: number | null;
   baseCompareAtPrice?: number | null;
   // `variantId` (purchasable handle) is now a real field on PartResponse.
 };

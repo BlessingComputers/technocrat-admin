@@ -35,7 +35,7 @@ interface ProductsTableProps {
   onToggleAll: (checked: boolean) => void;
 }
 
-const COL_SPAN = 10;
+const COL_SPAN = 12;
 
 const HEAD =
   "font-semibold text-xs text-muted-foreground";
@@ -103,7 +103,7 @@ export function ProductsTable({
 
   return (
     <div className="w-full overflow-x-auto">
-      <Table className="min-w-[1000px]">
+      <Table className="min-w-[1200px]">
         <TableHeader className="bg-primary/[0.04]">
           <TableRow className="border-b-border/60">
             <TableHead className="w-10 pl-4">
@@ -117,8 +117,15 @@ export function ProductsTable({
               Product Details
             </SortableHead>
             <TableHead className={HEAD}>Category</TableHead>
+            <TableHead className={HEAD}>Base Price</TableHead>
+            <TableHead
+              className={HEAD}
+              title="Storefront price against base price. A minus is a discount or a running deal."
+            >
+              Markup
+            </TableHead>
             <SortableHead sortKey="price" activeKey={sortKey} dir={sortDir} onSort={onSort}>
-              Pricing
+              Storefront Price
             </SortableHead>
             <TableHead className={HEAD}>Stock Level</TableHead>
             <TableHead className={HEAD}>Source</TableHead>

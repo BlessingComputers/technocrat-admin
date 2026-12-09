@@ -13,7 +13,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { AppIcon } from "@/components/shared/app-icon";
 import { PriceAgeBadge } from "@/components/shared/price-age-badge";
-import { formatPrice } from "@/lib/utils/format";
+import { PriceBreakdownCells } from "@/components/shared/price-breakdown-cells";
+import { priceBreakdown } from "@/lib/utils/price-breakdown";
 import type { Part } from "../types/parts";
 import { PartsStockBadge } from "./parts-stock-badge";
 
@@ -40,8 +41,7 @@ export function PartTableRow({
 }: PartTableRowProps) {
   const primaryImage =
     p.images.find((img) => img.isPrimary)?.url ?? p.images[0]?.url ?? null;
-  const priceText =
-    p.price == null ? "On request" : formatPrice(p.price);
+  const breakdown = priceBreakdown([{ price: p.price, basePrice: p.basePrice }]);
 
   return (
     <TableRow
@@ -131,16 +131,8 @@ export function PartTableRow({
         )}
       </TableCell>
 
-      {/* Pricing */}
-      <TableCell className="font-mono text-sm font-semibold tracking-tight tabular-nums text-foreground">
-        {p.price == null ? (
-          <span className="text-xs font-medium text-muted-foreground">
-            On request
-          </span>
-        ) : (
-          priceText
-        )}
-      </TableCell>
+      {/* Base price | Markup | Storefront price */}
+      <PriceBreakdownCells breakdown={breakdown} emptyLabel="On request" />
 
       {/* Stock */}
       <TableCell>
