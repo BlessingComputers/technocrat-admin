@@ -74,6 +74,28 @@ export function emptyTargetDraft(
 }
 
 /**
+ * A saved target → a form row, for editing a draft. The reverse of
+ * `draftToTarget`.
+ *
+ * An exact item's name comes back from `notes`, where `draftToTarget` put it.
+ * A target saved outside this form may have no name there, so the row says
+ * "Selected item" rather than showing a bare id.
+ */
+export function targetToDraft(target: DealTarget): DealTargetDraft {
+  const itemId =
+    target.entityType === "product" ? target.productId : target.partId;
+  return {
+    ...emptyTargetDraft(target.entityType),
+    scopeMode: itemId ? "item" : "taxonomy",
+    item: itemId ? { id: itemId, name: target.notes || "Selected item" } : null,
+    categoryId: target.categoryId ?? ALL,
+    brandId: target.brandId ?? ALL,
+    partTypeId: target.partTypeId ?? ALL,
+    discountPercent: String(Math.abs(target.markupPercentage)),
+  };
+}
+
+/**
  * A draft row → the target the API takes.
  *
  * `sharedDiscount` is the "same discount for every target" value. When it is a

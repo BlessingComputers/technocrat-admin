@@ -2,7 +2,13 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DealTargetRow, emptyTargetDraft } from "./deal-target-row";
+import {
+  DealTargetRow,
+  draftToTarget,
+  emptyTargetDraft,
+  targetToDraft,
+} from "./deal-target-row";
+import type { DealTarget } from "../types/deals";
 
 // Products find nothing for "kingston 32gb"; parts find one. That is the
 // case staff hit with RAM and SSDs on the Product tab.
@@ -66,5 +72,28 @@ describe("DealTargetRow empty product search", () => {
 
     expect(screen.getByText(/No products match/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Switch to/ })).toBeNull();
+  });
+});
+
+// Editing a draft loads its saved targets back into the form. Saving without a
+// change must send the same targets, or an untouched edit would rewrite the deal.
+describe("targetToDraft", () => {
+  const cases: DealTarget[] = [
+    { entityType: "product", productId: "prod-1", markupPercentage: -27.3, notes: "Dell OptiPlex 7020" },
+    { entityType: "product", categoryId: "cat-1", brandId: "brand-1", markupPercentage: -10 },
+    { entityType: "part", partTypeId: "type-1", markupPercentage: -5 },
+    { entityType: "part", partId: "part-1", markupPercentage: -12, notes: "Kingston 32GB" },
+  ];
+
+  it.each(cases)("round-trips a $entityType target", (target) => {
+    expect(draftToTarget(targetToDraft(target), null)).toEqual({
+      ...target,
+      notes: target.notes,
+    });
+  });
+
+  it("names an exact item with no saved name instead of showing its id", () => {
+    const draft = targetToDraft({ entityType: "product", productId: "prod-9", markupPercentage: -5 });
+    expect(draft.item).toEqual({ id: "prod-9", name: "Selected item" });
   });
 });

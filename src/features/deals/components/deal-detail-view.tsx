@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { toast } from "react-hot-toast";
 
 import { AppIcon } from "@/components/shared/app-icon";
@@ -11,13 +12,14 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { SkeletonRows } from "@/components/shared/skeletons";
 import { ApiError } from "@/lib/api/error";
-import { getErrorMessage } from "@/lib/api/error-message";
 import { usePermissions } from "@/lib/auth/use-permissions";
 
 import {
   useDeal,
+  useDeleteDeal,
   useDealBrands,
   useDealCategories,
+  useDealEditResult,
   useDealPartTypes,
   useDealStartResult,
   useEndDeal,
@@ -25,11 +27,15 @@ import {
 } from "../api/deals.queries";
 import {
   failedTargetCount,
-  startedTargetCount,
+  liveRuleCounts,
   type Deal,
+  type DealDetail,
+  type DealEditOutcome,
+  type DealEditResult,
   type DealStartResult,
   type DealTarget,
 } from "../types/deals";
+import { dealErrorMessage, describeDealEditPlan } from "../utils/deal-edit";
 import {
   dealExpiry,
   dealStart,
@@ -37,6 +43,7 @@ import {
   formatDealTime,
 } from "../utils/deal-timing";
 import { entityLabel, targetScopeLabel } from "../utils/deal-scope";
+import { DealPriceCheck } from "./deal-price-check";
 import { DealRail } from "./deal-rail";
 import { DealStatusBadge } from "./deal-status-badge";
 
@@ -65,8 +72,11 @@ export function DealDetailView({
 
   const { data: deal, isLoading, isError, error, refetch } = useDeal(dealId);
   const startResult = useDealStartResult(dealId);
+  const editResult = useDealEditResult(dealId);
   const startDeal = useStartDeal();
   const endDeal = useEndDeal();
+  const deleteDeal = useDeleteDeal();
+  const router = useRouter();
 
   const { data: categories = [] } = useDealCategories();
   const { data: brands = [] } = useDealBrands();
@@ -74,6 +84,7 @@ export function DealDetailView({
 
   const [confirmStart, setConfirmStart] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   if (isLoading) {
     return (
@@ -142,6 +153,21 @@ export function DealDetailView({
     promise.then(() => setConfirmEnd(false)).catch(() => refetch());
   };
 
+  const doDelete = () => {
+    const promise = deleteDeal.mutateAsync(deal.id);
+    toast.promise(promise, {
+      loading: "Deleting the draft…",
+      success: "Draft deleted. No price had changed.",
+      error: (err) => conflictMessage(err, "Couldn’t delete the deal."),
+    });
+    promise
+      .then(() => {
+        setConfirmDelete(false);
+        router.push("/pricing/deals");
+      })
+      .catch(() => refetch());
+  };
+
   return (
     <Card className="gap-6 p-5 sm:p-6">
       <div className="flex flex-wrap items-start gap-3">
@@ -155,9 +181,33 @@ export function DealDetailView({
           </p>
         </div>
         {canWrite && canStart && (
-          <Button onClick={() => setConfirmStart(true)} className="h-10 rounded-lg px-5 font-semibold">
-            <AppIcon icon="solar:play-circle-linear" className="mr-2 size-5" />
-            Start deal
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => setConfirmDelete(true)}
+              className="h-10 rounded-lg font-medium text-destructive-ink hover:text-destructive-ink"
+            >
+              <AppIcon icon="solar:trash-bin-trash-linear" className="mr-2 size-5" />
+              Delete
+            </Button>
+            <Button asChild variant="outline" className="h-10 rounded-lg font-medium">
+              <Link href={`/pricing/deals/${deal.id}/edit`}>
+                <AppIcon icon="solar:pen-linear" className="mr-2 size-5" />
+                Edit
+              </Link>
+            </Button>
+            <Button onClick={() => setConfirmStart(true)} className="h-10 rounded-lg px-5 font-semibold">
+              <AppIcon icon="solar:play-circle-linear" className="mr-2 size-5" />
+              Start deal
+            </Button>
+          </>
+        )}
+        {canWrite && canEnd && (
+          <Button asChild variant="outline" className="h-10 rounded-lg font-medium">
+            <Link href={`/pricing/deals/${deal.id}/edit`}>
+              <AppIcon icon="solar:pen-linear" className="mr-2 size-5" />
+              Edit
+            </Link>
           </Button>
         )}
         {canWrite && canEnd && (
@@ -176,8 +226,17 @@ export function DealDetailView({
 
       <DealSummary deal={deal} />
 
+      {canStart && <DealPriceCheck deal={deal} />}
+
       {startResult && startResult.targetsFailed > 0 && (
         <PartialStartNotice failed={startResult.targetsFailed} total={startResult.results.length} />
+      )}
+
+      {editResult && (
+        <EditOutcomeNotice
+          outcome={editResult}
+          names={{ categories, brands, partTypes }}
+        />
       )}
 
       <section className="overflow-hidden rounded-lg border border-border/70">
@@ -189,15 +248,18 @@ export function DealDetailView({
         </div>
         <TargetsTable
           deal={deal}
-          results={startResult?.results}
+          outcomes={rowOutcomes(startResult?.results, editResult?.results)}
           names={{ categories, brands, partTypes }}
         />
       </section>
 
       {/* Said once, where someone would otherwise go hunting for a button. */}
       <p className="text-xs font-medium text-muted-foreground">
-        A deal can’t be edited or deleted — the backend has no route for either.
-        To change what is on sale, end this one and create a new deal.
+        {canStart
+          ? "You can edit or delete this draft until you start it. Once it is running, you can still edit it, and every save changes prices at once."
+          : canEnd
+            ? "Edit adds, removes or reprices targets while the deal runs. Prices change as soon as you save. End takes everything off sale for good."
+            : "An ended deal can’t be edited. To run the same sale again, create a new deal."}
       </p>
 
       <ConfirmModal
@@ -208,6 +270,17 @@ export function DealDetailView({
         description={`This applies the discount to all ${deal.targets.length} target${deal.targets.length === 1 ? "" : "s"} and prices change immediately. A target already covered by another rule will be skipped, and the table will say which.`}
         confirmText="Start deal"
         isPending={startDeal.isPending}
+      />
+
+      <ConfirmModal
+        isOpen={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={doDelete}
+        title="Delete this draft?"
+        description={`“${deal.name}” and its ${deal.targets.length} target${deal.targets.length === 1 ? "" : "s"} are removed for good. It never started, so no price changes.`}
+        confirmText="Delete draft"
+        variant="destructive"
+        isPending={deleteDeal.isPending}
       />
 
       <ConfirmModal
@@ -225,10 +298,11 @@ export function DealDetailView({
 }
 
 /** The facts above the table: timing, coupons, and how many rules are live. */
-function DealSummary({ deal }: { deal: Deal }) {
+function DealSummary({ deal }: { deal: DealDetail }) {
   const expiry = dealExpiry(deal.expiresAt);
   const start = dealStart(deal.startsAt);
-  const started = startedTargetCount(deal);
+  const counts = liveRuleCounts(deal);
+  const started = counts === null ? null : counts.product + counts.part;
 
   return (
     <div className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3">
@@ -291,8 +365,7 @@ function DealSummary({ deal }: { deal: Deal }) {
           <>
             {started} of {deal.targets.length}
             <Note>
-              {deal.productRuleCount ?? 0} product ·{" "}
-              {deal.partRuleCount ?? 0} part
+              {counts?.product ?? 0} product · {counts?.part ?? 0} part
             </Note>
           </>
         )}
@@ -325,17 +398,143 @@ function PartialStartNotice({
   );
 }
 
-function TargetsTable({
-  deal,
-  results,
+/** What the last start or edit did to one row of the targets table. */
+interface RowOutcome {
+  success: boolean;
+  /** The badge: "Live", "Added", "Updated", "Skipped", "Not added"… */
+  label: string;
+  error?: string;
+}
+
+/**
+ * Per-row outcomes, keyed by index into the CURRENT targets list.
+ *
+ * An edit result wins over a start result: the edit drops the start result
+ * from the cache anyway. A `removed` edit result is left out: its index points
+ * into the list before the edit, so `EditOutcomeNotice` reports it instead.
+ */
+function rowOutcomes(
+  start: DealStartResult[] | undefined,
+  edit: DealEditResult[] | undefined,
+): Map<number, RowOutcome> | undefined {
+  if (edit) {
+    const map = new Map<number, RowOutcome>();
+    for (const r of edit) {
+      if (r.action === "removed") continue;
+      map.set(r.index, {
+        success: r.success,
+        error: r.error,
+        label: r.success
+          ? { added: "Added", updated: "Updated", unchanged: "Live" }[r.action]
+          : r.action === "added"
+            ? "Not added"
+            : "Not changed",
+      });
+    }
+    return map;
+  }
+  if (start) {
+    return new Map(
+      start.map((r) => [
+        r.index,
+        { success: r.success, error: r.error, label: r.success ? "Live" : "Skipped" },
+      ]),
+    );
+  }
+  return undefined;
+}
+
+/**
+ * After an edit of a running deal: what failed, and the removals, which the
+ * table cannot show because they are no longer in the list.
+ */
+function EditOutcomeNotice({
+  outcome,
   names,
 }: {
-  deal: Deal;
-  results?: DealStartResult[];
+  outcome: DealEditOutcome;
+  names: Parameters<typeof targetScopeLabel>[1];
+}) {
+  const removed = outcome.results.filter((r) => r.action === "removed");
+  const failedRemovals = removed.filter((r) => !r.success);
+  const ok = (action: DealEditResult["action"]) =>
+    outcome.results.filter((r) => r.action === action && r.success).length;
+  const done = describeDealEditPlan({
+    added: ok("added"),
+    removed: ok("removed"),
+    updated: ok("updated"),
+    unchanged: 0,
+  });
+  const warn = outcome.targetsFailed > 0 || !!outcome.ruleTermsError;
+
+  return (
+    <div
+      role={warn ? "alert" : "status"}
+      className={
+        warn
+          ? "space-y-2 rounded-lg border border-warning/50 bg-warning/10 p-4"
+          : "space-y-1 rounded-lg border border-border bg-muted/20 p-4"
+      }
+    >
+      <p
+        className={
+          warn
+            ? "text-sm font-semibold text-warning-ink"
+            : "text-sm font-semibold text-foreground"
+        }
+      >
+        {outcome.targetsFailed > 0
+          ? `${outcome.targetsFailed} change${outcome.targetsFailed === 1 ? "" : "s"} from your last edit did not apply`
+          : `Last edit: ${done || "no target changed"}`}
+      </p>
+
+      {outcome.targetsFailed > 0 && (
+        <p className="text-xs font-medium text-muted-foreground">
+          The other changes are live. A failed target keeps its old price. The
+          table marks targets that were not added or changed; save the deal
+          again to retry them. A target fails most often because another
+          deal, hunt drop or flash sale already covers exactly that scope.
+        </p>
+      )}
+
+      {failedRemovals.length > 0 && (
+        <ul className="space-y-1">
+          {failedRemovals.map((r) => {
+            const target = r.index >= 0 ? outcome.previousTargets[r.index] : undefined;
+            return (
+              <li key={`${r.index}-${r.ruleId ?? ""}`} className="text-xs font-medium">
+                <span className="text-foreground">
+                  Still on sale:{" "}
+                  {target ? targetScopeLabel(target, names) : `rule ${r.ruleId ?? "with no target"}`}
+                </span>
+                {r.error && <span className="text-warning-ink"> · {r.error}</span>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {outcome.ruleTermsError && (
+        <p className="text-xs font-medium text-muted-foreground">
+          The new end time or coupon rule did not reach the live prices. Save
+          the deal again to repair it.{" "}
+          <span className="text-warning-ink">{outcome.ruleTermsError}</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+function TargetsTable({
+  deal,
+  outcomes,
+  names,
+}: {
+  deal: DealDetail;
+  outcomes?: Map<number, RowOutcome>;
   names: Parameters<typeof targetScopeLabel>[1];
 }) {
   const failed = failedTargetCount(deal);
-  const byIndex = new Map(results?.map((r) => [r.index, r]) ?? []);
 
   return (
     <div className="divide-y divide-border/50">
@@ -344,7 +543,7 @@ function TargetsTable({
           key={`${target.entityType}-${index}`}
           index={index}
           target={target}
-          result={byIndex.get(index)}
+          result={outcomes?.get(index)}
           names={names}
           status={deal.status}
         />
@@ -353,11 +552,11 @@ function TargetsTable({
       {/* After a reload the per-target results are gone, but the shortfall
           between targets and live rules is stored on the deal — so the page can
           still say how many missed, even when it can no longer say which. */}
-      {!results && failed !== null && failed > 0 && (
+      {!outcomes && failed !== null && failed > 0 && (
         <p className="bg-warning/5 px-5 py-3 text-xs font-medium text-warning-ink">
-          {failed} of {deal.targets.length} targets never became live rules.
-          Which ones is only reported at the moment a deal is started, and that
-          was not this session.
+          {failed} of {deal.targets.length} targets are not live rules. Which
+          ones is only reported at the moment a deal is started or edited, and
+          that was not this session. Saving the deal again retries them.
         </p>
       )}
     </div>
@@ -373,7 +572,7 @@ function TargetRow({
 }: {
   index: number;
   target: DealTarget;
-  result?: DealStartResult;
+  result?: RowOutcome;
   names: Parameters<typeof targetScopeLabel>[1];
   status: Deal["status"];
 }) {
@@ -417,7 +616,7 @@ function TargetRow({
             variant={result.success ? "success" : "warning"}
             className="rounded-full py-0.5 text-xs font-semibold"
           >
-            {result.success ? "Live" : "Skipped"}
+            {result.label}
           </Badge>
         ) : (
           <Badge variant="outline" className="rounded-full py-0.5 text-xs">
@@ -436,10 +635,11 @@ function TargetRow({
  * way.
  */
 function conflictMessage(err: unknown, fallback: string): string {
+  const message = dealErrorMessage(err, fallback);
   if (err instanceof ApiError && err.status === 409) {
-    return `${getErrorMessage(err, fallback)} The page has been refreshed.`;
+    return `${message} The page has been refreshed.`;
   }
-  return getErrorMessage(err, fallback);
+  return message;
 }
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {

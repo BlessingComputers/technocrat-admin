@@ -6576,6 +6576,8 @@ export interface paths {
          *
          *     Public. Products and parts whose price is currently below their base price via an active markup rule with a negative percentage.
          *
+         *     **Staff-only fields (frontend ask 64):** parts carry `costPrice` and `createdBy` (the uploader) only for a staff token, in `parts.data` and `deals[].parts`. Everyone else gets the public part shape, as on `GET /products/parts`. An expired or invalid staff token answers 401, so the admin refreshes instead of silently getting the public shape.
+         *
          *     No separate "sale" flag is stored anywhere — this reads live off the same `price`/`basePrice` columns every other product/part endpoint already returns. An item drops off this list the instant an admin edits its rule back to a non-negative percentage, or deactivates it — there is nothing else to "end" a sale.
          *
          *     Returns products and parts as two separate paginated lists (not merged) — pass `page`/`limit` and both lists page together.
@@ -6974,8 +6976,20 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Edit a DRAFT or SCHEDULED deal (backend-asks item 28)
-         * @description Edits a deal in place — `name`, `targets`, `startsAt`, `expiresAt`, `allowCouponStacking`, `notes`, any subset. Only works on a `DRAFT` or `SCHEDULED` deal: `409 DEAL_NOT_EDITABLE` once `ACTIVE`/`ENDED` — an active deal has live rules with real prices, and the only way to change those is `POST .../end` then a fresh deal, same as a standalone flash sale never gets a silent rewrite either.
+         * Edit a DRAFT, SCHEDULED or ACTIVE deal (backend-asks item 28, frontend ask 62)
+         * @description Edits a deal in place — `name`, `targets`, `startsAt`, `expiresAt`, `allowCouponStacking`, `notes`, any subset. `targets` is always the full list. Works on `DRAFT`, `SCHEDULED` and (NEW, frontend ask 62) `ACTIVE` deals; `409 DEAL_NOT_EDITABLE` once `ENDED`.
+         *
+         *     **Editing an ACTIVE deal** changes the running sale without ending it (no gap off sale, same `dealId`). Old and new targets are matched by scope (`entityType` + `productId`, or `partId`, or the `categoryId`/`brandId`/`partTypeId` set):
+         *     - **removed** (listed before, not now): its rule is cancelled; the items go back to their next rule (e.g. a standing category markup) or base price.
+         *     - **added**, or listed but never started (it failed at start): a rule is created, as `/start` does.
+         *     - **same scope, new `markupPercentage`**: the rule is updated and its items repriced.
+         *     - **same scope, same %**: nothing is written.
+         *
+         *     A sent `expiresAt` / `allowCouponStacking` is written to every live rule of the deal (the expiry sweep and the coupon check read the rule's copy). On an ACTIVE deal `startsAt` may only be sent unchanged: `409 DEAL_ALREADY_STARTED` otherwise. A hunt drop's deal: `409 DEAL_IS_HUNT_DROP` (edit it from its campaign). To remove every target, end the deal.
+         *
+         *     Like `/start`, nothing rolls back. The response adds `results` (one per target: `index`, `entityType`, `action` = added | removed | updated | unchanged, `success`, `ruleId?`, `error?`; a removed target's `index` is in the previous list) and `targetsFailed`. A target already on sale in another deal, hunt drop or flash sale fails with `DEAL_TARGET_SCOPE_TAKEN` (it is no longer taken over; `/start` does the same). A target whose removal failed stays in `targets`. `ruleTermsError` appears only if copying `expiresAt`/`allowCouponStacking` to the rules failed; sending the form again repairs it.
+         *
+         *     Only one edit, start or end runs per deal at a time: `409 DEAL_BUSY` while another is running (including the 5-minute expiry sweep). Targets must not repeat a scope (400).
          *
          *     **`startsAt`/`expiresAt` are three-way, same convention as `PATCH /pricing/markup-rules/{ruleId}`:** omit the field to leave it unchanged, send `null` to clear it, send a value to set it. Clearing `startsAt` drops a `SCHEDULED` deal back to `DRAFT`; setting one on a `DRAFT` promotes it to `SCHEDULED` — the same rule `POST /deals` used to pick the initial status. `400 INVALID_DEAL_SCHEDULE` if the resulting `expiresAt` would land at or before the resulting `startsAt`.
          *
@@ -7036,7 +7050,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description DEAL_NOT_EDITABLE — this deal is ACTIVE or ENDED, not DRAFT/SCHEDULED */
+                /** @description DEAL_NOT_EDITABLE (ENDED), DEAL_ALREADY_STARTED (startsAt changed on an ACTIVE deal), DEAL_IS_HUNT_DROP, or DEAL_BUSY (another edit, start or end is running) */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -7058,7 +7072,9 @@ export interface paths {
         put?: never;
         /**
          * Start a deal
-         * @description Turns every stored target into a live markup rule and marks the deal `ACTIVE`. 404 if the deal doesn't exist; `409 DEAL_ALREADY_ACTIVE`/`409 DEAL_ALREADY_ENDED` if it's already past DRAFT/SCHEDULED.
+         * @description Turns every stored target into a live markup rule and marks the deal `ACTIVE`. 404 if the deal doesn't exist; `409 DEAL_ALREADY_ACTIVE`/`409 DEAL_ALREADY_ENDED` if it's already past DRAFT/SCHEDULED; `409 DEAL_BUSY` while an edit or end of the same deal is running.
+         *
+         *     **NEW (frontend ask 62):** a target whose exact scope is already on sale in another deal, hunt drop or standalone flash sale fails in `results` with `DEAL_TARGET_SCOPE_TAKEN`. It used to take that sale's rule over, so ending this deal also ended the other sale. **NEW (frontend ask 63):** deal prices are no longer held at `costPrice`; a deal sells at `basePrice × (1 + pct/100)`.
          *
          *     **Partial failure is visible, not silent.** A target can fail independently (most commonly `MARKUP_RULE_SCOPE_CONFLICT` — see `POST /flash-sales`) without aborting the rest. The response's `results` array carries one entry per target (`success`, `ruleId` on success, `error` on failure); `targetsStarted`/`targetsFailed` summarize it. This is the fix for the twelve-separate-calls world item 26 was filed against: the failures always existed per-rule, they just used to be invisible unless you noticed a row that didn't change.
          */
@@ -7899,6 +7915,8 @@ export interface paths {
          *     Send only `markupPercentage` to preview an **all products** rule: every visible product is listed.
          *
          *     **NEW — `coveredByOtherRule`:** each variant says whether a more specific rule prices it (its own product rule, a deal or hunt, a brand or category rule). Apply leaves those alone, so `projectedPrice` only takes effect where `coveredByOtherRule` is `false`. `coveredByOtherRuleCount` gives the total.
+         *
+         *     **NEW — `skipCostFloor` (frontend ask 63):** deal rules price below `costPrice`; standing markup rules never do. Send `skipCostFloor: true` from the deal form so `projectedPrice` is the real sale price (`basePrice × (1 + pct/100)`). Omitted: a saved rule (`ruleId`) follows its own deal, and an ad-hoc preview keeps the floor. `projectedMargin` can be negative when the price is below cost.
          */
         post: {
             parameters: {
@@ -33298,6 +33316,7 @@ export interface components {
             applyTo?: "PRICE" | "COMPARE_AT_PRICE" | "BOTH";
             productIds?: string[];
             variantIds?: string[];
+            skipCostFloor?: boolean;
         };
         MarkupApplyResult: {
             /**

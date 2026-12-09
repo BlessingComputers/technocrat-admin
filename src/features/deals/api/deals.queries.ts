@@ -8,7 +8,20 @@ import {
 } from "@tanstack/react-query";
 
 import { dealsService, type DealsListParams } from "./deals.service";
-import type { CreateDealInput, DealStartResponse } from "../types/deals";
+import type {
+  CreateDealInput,
+  Deal,
+  DealEditOutcome,
+  DealStartResponse,
+  DealTarget,
+  UpdateDealInput,
+} from "../types/deals";
+import {
+  previewRequests,
+  summarisePriceCheck,
+  type PreviewRequest,
+  type PreviewResponse,
+} from "../utils/deal-price-check";
 
 // ── Query keys ─────────────────────────────────────────────────────────
 
@@ -29,6 +42,12 @@ export const dealKeys = {
    * query anyone fetches: nothing has a `queryFn`, it is written and read.
    */
   startResult: (id: string) => [...dealKeys.all, "start-result", id] as const,
+  /**
+   * Where the per-target outcome of an edit of a running deal is parked, for
+   * the same reason as `startResult`: `results` exists only in the PATCH
+   * response. Written and read, never fetched.
+   */
+  editResult: (id: string) => [...dealKeys.all, "edit-result", id] as const,
   itemSearch: (entity: "product" | "part", term: string) =>
     [...dealKeys.all, "item-search", entity, term] as const,
   clashRules: (entity: "product" | "part") =>
@@ -91,6 +110,37 @@ export function useDeal(id?: string) {
 }
 
 /**
+ * What customers would pay once this deal starts, for a DRAFT or SCHEDULED
+ * deal. Keyed under the deal's detail key, so saving an edit refetches it.
+ * Calls go four at a time: a deal of many percentages is many calls, and the
+ * backend caps each IP at 25 in flight.
+ */
+export function useDealPriceCheck(deal: Deal | undefined) {
+  const enabled = deal?.status === "DRAFT" || deal?.status === "SCHEDULED";
+  return useQuery({
+    queryKey: [...dealKeys.detail(deal?.id ?? ""), "price-check", deal?.targets] as const,
+    queryFn: async () => {
+      const requests = previewRequests(deal!.targets);
+      const responses: PreviewResponse[] = [];
+      for (let i = 0; i < requests.length; i += 4) {
+        responses.push(...(await Promise.all(requests.slice(i, i + 4).map(runPreview))));
+      }
+      return summarisePriceCheck(responses);
+    },
+    enabled,
+    // A 403 (no markup read permission) will not pass on a retry.
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
+async function runPreview(req: PreviewRequest): Promise<PreviewResponse> {
+  return req.entity === "product"
+    ? { entity: "product", itemScoped: req.itemScoped, rows: await dealsService.previewProducts(req.input) }
+    : { entity: "part", itemScoped: req.itemScoped, rows: await dealsService.previewParts(req.input) };
+}
+
+/**
  * The per-target outcome of the last start, if it happened in this session.
  *
  * Cache-only: `skipToken`, so this never fetches and never errors. After a
@@ -100,6 +150,19 @@ export function useDeal(id?: string) {
 export function useDealStartResult(id?: string) {
   return useQuery<DealStartResponse | undefined>({
     queryKey: dealKeys.startResult(id ?? ""),
+    queryFn: skipToken,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  }).data;
+}
+
+/**
+ * The per-target outcome of the last edit of this running deal, if it happened
+ * in this session. Cache-only, like `useDealStartResult`.
+ */
+export function useDealEditResult(id?: string) {
+  return useQuery<DealEditOutcome | undefined>({
+    queryKey: dealKeys.editResult(id ?? ""),
     queryFn: skipToken,
     staleTime: Infinity,
     gcTime: Infinity,
@@ -176,6 +239,67 @@ export function useCreateDeal() {
   return useMutation({
     mutationFn: (data: CreateDealInput) => dealsService.createDeal(data),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: dealKeys.lists() });
+    },
+  });
+}
+
+/**
+ * Edit a deal.
+ *
+ * DRAFT or SCHEDULED: no rule exists yet, so no price moves and only the
+ * lists and this deal refresh.
+ *
+ * ACTIVE: the response carries `results`. They are parked under
+ * `dealKeys.editResult(id)` with the targets as they were before the edit (a
+ * removed result's `index` points into that list), and any start result is
+ * dropped, because its indexes point into the old list. Prices moved, so both
+ * Markup lists and the clash rules refresh, as on start and end.
+ *
+ * The deal refetches on an error too: a 409 means it moved on without us.
+ */
+export function useUpdateDeal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      data,
+    }: {
+      id: string;
+      data: UpdateDealInput;
+      /** The targets before this edit. Needed only for a running deal. */
+      previousTargets?: DealTarget[];
+    }) => dealsService.updateDeal(id, data),
+    onSuccess: (res, { id, previousTargets }) => {
+      if (res.results) {
+        queryClient.setQueryData<DealEditOutcome>(dealKeys.editResult(id), {
+          results: res.results,
+          targetsFailed: res.targetsFailed ?? res.results.filter((r) => !r.success).length,
+          ruleTermsError: res.ruleTermsError,
+          previousTargets: previousTargets ?? [],
+        });
+        queryClient.removeQueries({ queryKey: dealKeys.startResult(id) });
+        queryClient.invalidateQueries({ queryKey: MARKUP_RULES_PREFIX });
+        queryClient.invalidateQueries({ queryKey: PART_MARKUP_RULES_PREFIX });
+        queryClient.invalidateQueries({ queryKey: dealKeys.clashRules("product") });
+        queryClient.invalidateQueries({ queryKey: dealKeys.clashRules("part") });
+      }
+      queryClient.invalidateQueries({ queryKey: dealKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: dealKeys.detail(id) });
+    },
+    onError: (_, { id }) => {
+      queryClient.invalidateQueries({ queryKey: dealKeys.detail(id) });
+    },
+  });
+}
+
+/** Delete a DRAFT or SCHEDULED deal. Drops its detail from the cache. */
+export function useDeleteDeal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => dealsService.deleteDeal(id),
+    onSuccess: (_, id) => {
+      queryClient.removeQueries({ queryKey: dealKeys.detail(id) });
       queryClient.invalidateQueries({ queryKey: dealKeys.lists() });
     },
   });

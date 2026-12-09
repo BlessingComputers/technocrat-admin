@@ -1,14 +1,23 @@
 import { api } from "@/lib/api/client";
 import { API_ENDPOINTS } from "@/lib/api/endpoints";
+import { ApiError } from "@/lib/api/error";
 import type { paths } from "@/types/api";
 import type {
   ClashRule,
   CreateDealInput,
+  UpdateDealInput,
   Deal,
   DealDetail,
   DealEndResponse,
   DealStartResponse,
+  DealUpdateResponse,
 } from "../types/deals";
+import type {
+  PartPreviewInput,
+  PartPreviewRow,
+  ProductPreviewInput,
+  ProductPreviewRow,
+} from "../utils/deal-price-check";
 
 /**
  * Deals data access.
@@ -58,10 +67,33 @@ export const dealsService = {
    * Create a deal. Writes no rules and moves no prices — `start` does that.
    *
    * This screen never sends `startsAt`, so everything it creates is a DRAFT.
-   * A SCHEDULED deal cannot be edited, cancelled or deleted before it fires
-   * (backend ask 28), and there is no `PATCH`/`DELETE` to undo a mistake with.
    */
   createDeal: (data: CreateDealInput) => api.post<Deal>(deals.list, data),
+
+  /**
+   * Edit a deal in place. Partial: an omitted field stays as it is, `null`
+   * clears it. `targets`, when sent, replaces the whole list.
+   *
+   * DRAFT or SCHEDULED (ask 28): moves no price, returns the plain deal.
+   *
+   * ACTIVE (ask 62, #357): prices move on this call. The backend diffs the
+   * targets against the live rules by scope (added, removed, updated,
+   * unchanged), writes each on its own, and rolls nothing back. Read
+   * `results` / `targetsFailed` / `ruleTermsError`, never just the 200.
+   * 409s: `DEAL_BUSY` (another edit, start, end or the sweep holds the deal),
+   * `DEAL_IS_HUNT_DROP`, `DEAL_ALREADY_STARTED` (a changed `startsAt`).
+   *
+   * ENDED: 409 `DEAL_NOT_EDITABLE`.
+   */
+  updateDeal: (id: string, data: UpdateDealInput) =>
+    api.patch<DealUpdateResponse>(deals.detail(id), data),
+
+  /**
+   * Delete a DRAFT or SCHEDULED deal. Safe: it never wrote a rule, so no price
+   * is left behind. 409 `DEAL_NOT_DELETABLE` once ACTIVE (end it) or ENDED
+   * (kept for history).
+   */
+  deleteDeal: (id: string) => api.delete<void>(deals.detail(id)),
 
   /**
    * Turn every stored target into a live rule. Prices move on this call.
@@ -139,6 +171,26 @@ export const dealsService = {
     });
     return (res?.data ?? []).map((p) => ({ id: p.id, name: p.name }));
   },
+
+  /**
+   * Markup dry runs for the price check on a deal that has not started
+   * (`utils/deal-price-check.ts`). Write nothing. Need `priceMarkup:read` and
+   * `partMarkup:read`, which a discounts-only role may lack; the caller hides
+   * the check on a 403. A 404 means nothing in the scope is for sale.
+   */
+  previewProducts: (input: ProductPreviewInput) =>
+    emptyOn404(
+      api
+        .post<{ variants: ProductPreviewRow[] }>(pricing.markupPreview, input)
+        .then((res) => res.variants),
+    ),
+
+  previewParts: (input: PartPreviewInput) =>
+    emptyOn404(
+      api
+        .post<{ parts: PartPreviewRow[] }>(parts.markup.preview, input)
+        .then((res) => res.parts),
+    ),
 };
 
 type DealsListOperation = paths["/api/v1/products/deals"]["get"];
@@ -176,4 +228,13 @@ export interface DealItemOption {
 /** The slice of a catalogue list envelope the pickers need. */
 interface ItemSearchEnvelope {
   data: Array<{ id: string; name: string }>;
+}
+
+async function emptyOn404<T>(request: Promise<T[]>): Promise<T[]> {
+  try {
+    return await request;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return [];
+    throw err;
+  }
 }

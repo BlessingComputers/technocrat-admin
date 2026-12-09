@@ -8,55 +8,95 @@ import { toast } from "react-hot-toast";
 import { PageHeader } from "@/components/shared/page-header";
 import { AppIcon } from "@/components/shared/app-icon";
 import { ChoiceCard } from "@/components/shared/choice-card";
+import { ConfirmModal } from "@/components/shared/confirm-modal";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { getErrorMessage } from "@/lib/api/error-message";
 import { usePermissions } from "@/lib/auth/use-permissions";
 
-import { useCreateDeal } from "../api/deals.queries";
+import { useCreateDeal, useUpdateDeal } from "../api/deals.queries";
 import { dealFormSchema } from "../schemas/deal-form";
 import {
   DEAL_MAX_DISCOUNT_PERCENT,
   DEAL_MAX_TARGETS,
   DEAL_MIN_DISCOUNT_PERCENT,
+  sharedDiscountMagnitude,
+  type DealDetail,
+  type UpdateDealInput,
 } from "../types/deals";
-import { fromDealTimeInput } from "../utils/deal-timing";
+import {
+  dealErrorMessage,
+  describeDealEditOutcome,
+  describeDealEditPlan,
+  duplicateTargetIndex,
+  planDealEdit,
+  planMovesNoPrice,
+} from "../utils/deal-edit";
+import { fromDealTimeInput, toDealTimeInput } from "../utils/deal-timing";
 import {
   DealTargetRow,
   draftToTarget,
   emptyTargetDraft,
+  targetToDraft,
   type DealTargetDraft,
 } from "./deal-target-row";
 
 /**
- * `/pricing/deals/new` — create a deal.
+ * `/pricing/deals/new` — create a deal — and `/pricing/deals/[id]/edit`, which
+ * passes the saved `deal` in to fill the form.
  *
  * A page, not a dialog: the target builder alone can run to a hundred rows.
  *
  * Everything this form creates is a DRAFT. It deliberately has no start-time
- * field — a SCHEDULED deal cannot be edited, cancelled or deleted before it
- * fires (backend ask 28), so a mistyped start time would be armed and
- * unreachable. Staff press Start themselves, from the deal's own page, and
- * until they do no price has moved.
+ * field: staff press Start themselves, from the deal's own page, and until
+ * they do no price has moved. A draft can be edited (`PATCH`) or deleted
+ * until it starts.
+ *
+ * A running (ACTIVE) deal opens the same form (ask 62, #357), but a save
+ * moves prices at once: the backend adds, removes and reprices rules target
+ * by target, with no rollback. So the form says what will change and asks
+ * first, never sends `startsAt`, and parks the per-target results for the
+ * deal's page (`useUpdateDeal`).
  */
-export function DealFormView() {
+export function DealFormView({ deal }: { deal?: DealDetail } = {}) {
   const router = useRouter();
   const { can } = usePermissions();
   const createDeal = useCreateDeal();
+  const updateDeal = useUpdateDeal();
+  const isEdit = !!deal;
+  const isRunning = deal?.status === "ACTIVE";
+  const saving = createDeal.isPending || updateDeal.isPending;
 
-  const [name, setName] = useState("");
-  const [endsAt, setEndsAt] = useState("");
-  const [notes, setNotes] = useState("");
-  const [allowCouponStacking, setAllowCouponStacking] = useState(false);
-  const [uniformDiscount, setUniformDiscount] = useState(true);
-  const [sharedDiscount, setSharedDiscount] = useState("");
-  const [targets, setTargets] = useState<DealTargetDraft[]>([
-    emptyTargetDraft(),
-  ]);
+  // Read once, on mount: the edit route keys this view by deal id, so a
+  // different deal remounts it rather than fighting the typed state.
+  const [initialEndsAt] = useState(() => toDealTimeInput(deal?.expiresAt));
+  const [initialShared] = useState(() =>
+    deal ? sharedDiscountMagnitude(deal.targets) : null,
+  );
+
+  const [name, setName] = useState(deal?.name ?? "");
+  const [endsAt, setEndsAt] = useState(initialEndsAt);
+  const [notes, setNotes] = useState(deal?.notes ?? "");
+  const [allowCouponStacking, setAllowCouponStacking] = useState(
+    deal?.allowCouponStacking ?? false,
+  );
+  const [uniformDiscount, setUniformDiscount] = useState(
+    !deal || initialShared !== null,
+  );
+  const [sharedDiscount, setSharedDiscount] = useState(
+    initialShared === null ? "" : String(initialShared),
+  );
+  const [targets, setTargets] = useState<DealTargetDraft[]>(() =>
+    deal && deal.targets.length > 0
+      ? deal.targets.map(targetToDraft)
+      : [emptyTargetDraft()],
+  );
   const [error, setError] = useState<string | null>(null);
+  // A running deal's save, held while the confirm dialog is open.
+  const [pendingRunningSave, setPendingRunningSave] =
+    useState<UpdateDealInput | null>(null);
 
   const canWrite = can("discounts:write") || can("priceMarkup:write");
   const atCap = targets.length >= DEAL_MAX_TARGETS;
@@ -107,29 +147,92 @@ export function DealFormView() {
       setError(parsed.error.issues[0]?.message ?? "Please check the form.");
       return;
     }
+
+    const dup =duplicateTargetIndex(payloadTargets);
+    if (dup !== -1) {
+      setError(
+        `Target ${dup + 1} covers exactly what an earlier target covers. Remove one of them.`,
+      );
+      return;
+    }
     setError(null);
 
-    const promise = createDeal.mutateAsync({
+    if (!deal) {
+      const promise = createDeal.mutateAsync({
+        name: parsed.data.name,
+        ...(parsed.data.expiresAt ? { expiresAt: parsed.data.expiresAt } : {}),
+        allowCouponStacking: parsed.data.allowCouponStacking,
+        ...(parsed.data.notes ? { notes: parsed.data.notes } : {}),
+        targets: payloadTargets,
+      });
+      toast.promise(promise, {
+        loading: "Saving draft…",
+        success: "Draft saved. No prices have changed — press Start when ready.",
+        error: (err) => dealErrorMessage(err, "Couldn’t save the deal."),
+      });
+      promise
+        .then((saved) => router.push(`/pricing/deals?deal=${saved.id}`))
+        .catch(() => {});
+      return;
+    }
+
+    const data: UpdateDealInput = {
       name: parsed.data.name,
-      // Only sent when set. There is no PATCH, so there is no re-save that
-      // could silently clear it — the trap the markup forms carry does not
-      // reach this screen.
-      ...(parsed.data.expiresAt ? { expiresAt: parsed.data.expiresAt } : {}),
+      // Sent only when the field changed. An end time that has already
+      // passed loads as empty (the backend refuses a past one), and an
+      // untouched empty box must not clear it behind the user's back.
+      ...(endsAt !== initialEndsAt ? { expiresAt: parsed.data.expiresAt } : {}),
       allowCouponStacking: parsed.data.allowCouponStacking,
-      ...(parsed.data.notes ? { notes: parsed.data.notes } : {}),
+      notes: parsed.data.notes ?? null,
       targets: payloadTargets,
-    });
+    };
 
-    toast.promise(promise, {
-      loading: "Saving draft…",
-      success: "Draft saved. No prices have changed — press Start when ready.",
-      error: (err) => getErrorMessage(err, "Couldn’t save the deal."),
-    });
-
-    promise
-      .then((deal) => router.push(`/pricing/deals?deal=${deal.id}`))
-      .catch(() => {});
+    // A running deal changes prices on save: ask first, unless the save only
+    // touches the name, notes or terms.
+    if (isRunning && !planMovesNoPrice(planDealEdit(deal, payloadTargets))) {
+      setPendingRunningSave(data);
+      return;
+    }
+    save(data);
   };
+
+  const save = (data: UpdateDealInput) => {
+    if (!deal) return;
+    const promise = updateDeal.mutateAsync({
+      id: deal.id,
+      data,
+      previousTargets: deal.targets,
+    });
+    toast.promise(promise, {
+      loading: isRunning ? "Saving and updating prices…" : "Saving draft…",
+      success: (res) =>
+        res.results
+          ? describeDealEditOutcome({
+              results: res.results,
+              targetsFailed:
+                res.targetsFailed ?? res.results.filter((r) => !r.success).length,
+              ruleTermsError: res.ruleTermsError,
+              previousTargets: deal.targets,
+            })
+          : isRunning
+            ? "Deal updated."
+            : "Draft updated. No prices have changed.",
+      error: (err) => dealErrorMessage(err, "Couldn’t save the deal."),
+    });
+    promise
+      .then((saved) => {
+        setPendingRunningSave(null);
+        router.push(`/pricing/deals?deal=${saved.id}`);
+      })
+      .catch(() => setPendingRunningSave(null));
+  };
+
+  const runningPlan =
+    isRunning && deal && pendingRunningSave?.targets
+      ? describeDealEditPlan(planDealEdit(deal, pendingRunningSave.targets))
+      : "";
+
+  const backHref = deal ? `/pricing/deals?deal=${deal.id}` : "/pricing/deals";
 
   if (!canWrite) {
     return (
@@ -143,7 +246,7 @@ export function DealFormView() {
           </div>
           <div>
             <h3 className="text-base font-semibold tracking-tight text-foreground">
-              No access to create deals
+              No access to {isEdit ? "edit" : "create"} deals
             </h3>
             <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
               Running a sale needs the{" "}
@@ -159,11 +262,17 @@ export function DealFormView() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <PageHeader
-        title="New deal"
-        description="A named sale over any mix of products and parts. Saved as a draft — nothing changes price until you start it."
+        title={isRunning ? "Edit running deal" : isEdit ? "Edit draft" : "New deal"}
+        description={
+          isRunning
+            ? "This deal is live. Saving changes prices right away: a removed target goes back to its next rule or base price, an added one goes on sale."
+            : isEdit
+            ? "Change the name, the end time, the coupon rule or what is on sale. It stays a draft — nothing changes price until you start it."
+            : "A named sale over any mix of products and parts. Saved as a draft — nothing changes price until you start it."
+        }
       >
         <Button asChild variant="outline" className="h-10 rounded-lg font-medium">
-          <Link href="/pricing/deals">
+          <Link href={backHref}>
             <AppIcon icon="solar:alt-arrow-left-linear" className="mr-2 size-4" />
             Deals
           </Link>
@@ -313,14 +422,12 @@ export function DealFormView() {
           <p className="text-sm font-medium text-destructive-ink">{error}</p>
         )}
 
-        {/* The one-way door, stated once and next to the button that walks
-            through it. There is no PATCH and no DELETE on a deal. */}
+        {/* The door that does close, stated next to the button before it. */}
         <div className="rounded-lg border border-border bg-muted/20 p-4">
           <p className="text-xs font-medium text-muted-foreground">
-            A saved draft can’t be edited or deleted — the backend has no route
-            for either yet. Check the name and the targets before you save. What
-            you can always do is leave it unstarted, in which case no price ever
-            moves.
+            {isRunning
+              ? "Each change applies on its own. If one fails, the others still apply, and the deal’s page says which one failed. To take everything off sale, end the deal."
+              : "You can edit or delete a draft until you start it. Once it is running, you can still edit it, and every save changes prices at once."}
           </p>
         </div>
 
@@ -328,20 +435,36 @@ export function DealFormView() {
           <Button
             type="button"
             variant="ghost"
-            onClick={() => router.push("/pricing/deals")}
+            onClick={() => router.push(backHref)}
             className="h-11 flex-1 rounded-lg font-medium text-muted-foreground"
           >
             Cancel
           </Button>
           <Button
             type="submit"
-            disabled={createDeal.isPending}
+            disabled={saving}
             className="h-11 flex-[2] rounded-lg bg-primary font-semibold text-primary-foreground"
           >
-            {createDeal.isPending ? "Saving…" : "Save draft"}
+            {saving
+              ? "Saving…"
+              : isRunning
+                ? "Save and update prices"
+                : isEdit
+                  ? "Save changes"
+                  : "Save draft"}
           </Button>
         </div>
       </form>
+
+      <ConfirmModal
+        isOpen={pendingRunningSave !== null}
+        onClose={() => setPendingRunningSave(null)}
+        onConfirm={() => pendingRunningSave && save(pendingRunningSave)}
+        title="Change prices on this live deal?"
+        description={`Targets: ${runningPlan || "no change"}. Prices change as soon as you confirm. A removed target goes back to its next rule or base price. Nothing rolls back if one change fails.`}
+        confirmText="Save and update prices"
+        isPending={updateDeal.isPending}
+      />
     </div>
   );
 }

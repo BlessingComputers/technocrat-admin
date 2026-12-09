@@ -16,9 +16,9 @@ import {
  * (`0015-nav-groups-and-pricing-routes`, in the Blessing repo; the two
  * apps' ADR numbers diverged).
  *
- * Four things staff get wrong if the doc doesn't say them plainly: a saved deal
- * can't be edited or deleted; starting is a manual act and nothing moves before
- * it; the clock is a five-minute sweep, not a stopwatch; and blocking coupons
+ * Four things staff get wrong if the doc doesn't say them plainly: a draft can
+ * be edited or deleted but a running deal can't; starting is a manual act and
+ * nothing moves before it; the clock is a five-minute sweep, not a stopwatch; and blocking coupons
  * blocks them on the whole basket. Each has its own callout.
  *
  * Presentation-only, composes from the Doc Kit.
@@ -152,10 +152,14 @@ export function RunningDealsDoc() {
             },
           ]}
         />
-        <Callout tone="warn" title="A saved deal can't be edited or deleted">
-          There is no Edit button and no delete, for drafts or anything else.
-          Check the name and the rows before you save. If you got something wrong,
-          leave the draft unstarted (it changes nothing) and create a new one.
+        <Callout tone="tip" title="Change a draft as often as you like">
+          Open the draft from the list and press <b>Edit</b> to change its name,
+          end time, coupon rule or rows, or <b>Delete</b> to throw it away.
+          Neither moves a price.
+        </Callout>
+        <Callout tone="note" title="Once it starts, Delete goes but Edit stays">
+          A running deal can&apos;t be deleted, but you can still change it.
+          See &ldquo;Changing a running deal&rdquo; below.
         </Callout>
       </Section>
 
@@ -233,6 +237,10 @@ export function RunningDealsDoc() {
               body: "Everything the deal covers, one row each, with its discount. A row showing a warning already has another rule on it. See below.",
             },
             {
+              title: "Read the price check",
+              body: "Above the targets, the price check shows what customers will pay: the lowest sale price and the largest cuts against today's price. A price that looks wrong usually means a typo in the discount. Nothing changes until you start.",
+            },
+            {
               title: "Press Start deal and confirm",
               body: "Prices change immediately. The toast tells you how many targets went live.",
             },
@@ -248,6 +256,13 @@ export function RunningDealsDoc() {
           check the count after starting: it is shown on the page right after, and
           the numbers stay on the page afterwards even if the detail of which rows
           failed does not survive a reload.
+        </Callout>
+        <Callout tone="warn" title="Some products stop at their cost price">
+          The system does not sell a product below the cost price recorded on
+          it. If the price check says products stop at their cost price, those
+          products show a smaller discount, or none when the cost price is the
+          same as the price. The cost price also feeds the margin figures, so
+          change it only to make it correct. A fix is with the backend team.
         </Callout>
       </Section>
 
@@ -308,6 +323,51 @@ export function RunningDealsDoc() {
         <Callout tone="note" title="Don't chase an exact minute">
           If a sale has to stop at a precise moment, say the end of a flash promo,
           end it by hand rather than trusting the end time to the minute.
+        </Callout>
+      </Section>
+
+      {/* Editing a running deal */}
+      <Section
+        icon="solar:pen-linear"
+        title="Changing a running deal"
+        subtitle="Add, remove or reprice rows without taking the whole sale down."
+      >
+        <Path items={["Pricing", "Deals", "the deal", "Edit"]} />
+        <Steps
+          steps={[
+            {
+              title: "Open the running deal and press Edit",
+              body: "The same form as a draft opens, headed “Edit running deal”. The rows show what is on sale now.",
+            },
+            {
+              title: "Change the rows",
+              body: "Add a row to put more on sale, remove a row to take it off, or change a percentage. You can also change the name, the end time, the coupon rule and the notes.",
+            },
+            {
+              title: "Save and update prices",
+              body: "When a row changes, the shop asks first and says how many rows are added, removed and repriced. Prices change as soon as you confirm.",
+            },
+            {
+              title: "Read the deal's page",
+              body: "Each row is marked Added, Updated or Live. A box above the table says what the edit did, and lists any change that did not apply.",
+            },
+          ]}
+        />
+        <Callout tone="warn" title="Each change applies on its own">
+          If one row fails, the others still apply and nothing is undone. A
+          failed row keeps its old price. The most common cause is another deal,
+          hunt drop or flash sale on exactly the same product or group. Fix that,
+          then save the deal again: a save retries the rows that did not apply.
+        </Callout>
+        <Callout tone="note" title="A removed row goes back to its standing price">
+          It returns to its markup rule, or to base price when there is none,
+          the same as when a deal ends. To take every row off sale, end the deal
+          instead of removing them all.
+        </Callout>
+        <Callout tone="tip" title="“Try again in a moment”">
+          Only one change to a deal runs at a time, and the five-minute sweep
+          counts as one. If you see this message, nothing was saved. Wait a
+          little and save again.
         </Callout>
       </Section>
 

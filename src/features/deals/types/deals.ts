@@ -20,10 +20,10 @@
  * ENDED      every rule cancelled; items back on their next rule or base. Terminal.
  * ```
  *
- * This UI only ever creates DRAFTs — a SCHEDULED deal cannot be edited,
- * cancelled or deleted before it fires (backend ask 28), so nothing staff can
- * create here should be unrecoverable. SCHEDULED still renders, because a deal
- * made outside this screen can be in it.
+ * This UI only ever creates DRAFTs. A DRAFT or SCHEDULED deal can be edited and
+ * deleted (backend ask 28). An ACTIVE one can be edited in place, rule by rule
+ * (ask 62, #357), or ended; it cannot be deleted.
+ * SCHEDULED still renders, because a deal made outside this screen can be in it.
  */
 export type DealStatus = "DRAFT" | "SCHEDULED" | "ACTIVE" | "ENDED";
 
@@ -138,6 +138,22 @@ export interface CreateDealInput {
 }
 
 /**
+ * `PATCH /deals/{id}` payload, for a DRAFT, SCHEDULED or ACTIVE deal. Omit a
+ * field to keep it; `null` clears `expiresAt` or `notes`. `targets` replaces
+ * the whole list and may not be empty (end the deal instead).
+ *
+ * No `startsAt`: on an ACTIVE deal the backend accepts it only unchanged
+ * (409 `DEAL_ALREADY_STARTED`), and this form never sets one anyway.
+ */
+export interface UpdateDealInput {
+  name?: string;
+  expiresAt?: string | null;
+  allowCouponStacking?: boolean;
+  notes?: string | null;
+  targets?: DealTarget[];
+}
+
+/**
  * One target's outcome from `POST /deals/{id}/start`.
  *
  * `index` points back into the deal's `targets` array. `error` is prose — the
@@ -168,6 +184,51 @@ export interface DealStartResponse extends Deal {
   results: DealStartResult[];
   targetsStarted: number;
   targetsFailed: number;
+}
+
+/** What an edit did to one target of an ACTIVE deal. */
+export type DealEditAction = "added" | "removed" | "updated" | "unchanged";
+
+/**
+ * One target's outcome from `PATCH /deals/{id}` on an ACTIVE deal (ask 62).
+ *
+ * `index` points into the NEW `targets` list, except for `removed`: there it
+ * points into the list as it was before the edit, and -1 means a live rule
+ * that no target listed. `error` is server prose; render it verbatim.
+ */
+export interface DealEditResult {
+  index: number;
+  entityType: DealEntityType;
+  action: DealEditAction;
+  success: boolean;
+  ruleId?: string;
+  error?: string;
+}
+
+/**
+ * The PATCH response. A DRAFT or SCHEDULED edit returns the plain deal; an
+ * ACTIVE edit adds the per-target `results` and `targetsFailed`.
+ *
+ * Nothing rolls back: a 200 with `targetsFailed > 0` is a half-applied edit.
+ * `ruleTermsError` means the new end time or coupon rule did not reach the
+ * live rules; saving the form again repairs it.
+ */
+export interface DealUpdateResponse extends Deal {
+  results?: DealEditResult[];
+  targetsFailed?: number;
+  ruleTermsError?: string;
+}
+
+/**
+ * The outcome of the last edit of an ACTIVE deal in this session, as the
+ * detail panel reads it back. `previousTargets` is the list before the edit,
+ * because a `removed` result's `index` points into it.
+ */
+export interface DealEditOutcome {
+  results: DealEditResult[];
+  targetsFailed: number;
+  ruleTermsError?: string;
+  previousTargets: DealTarget[];
 }
 
 /**
@@ -247,6 +308,17 @@ export function ruleSitsOnTarget(rule: ClashRule, target: DealTarget): boolean {
   );
 }
 
+/**
+ * The exact scope a target names, as one string. Mirrors the backend's
+ * `dealTargetScopeKey`: an edit of an ACTIVE deal matches old and new targets
+ * on it, and two targets with one key in a list are a 400.
+ */
+export function dealTargetScopeKey(t: DealTarget): string {
+  return t.entityType === "product"
+    ? `product|p:${t.productId ?? ""}|c:${t.categoryId ?? ""}|b:${t.brandId ?? ""}`
+    : `part|p:${t.partId ?? ""}|c:${t.categoryId ?? ""}|b:${t.brandId ?? ""}|t:${t.partTypeId ?? ""}`;
+}
+
 /** True once a target names any scope at all. */
 export function targetHasScope(target: DealTarget): boolean {
   return !!(
@@ -259,18 +331,43 @@ export function targetHasScope(target: DealTarget): boolean {
 }
 
 /**
- * How many of a deal's targets became live rules.
+ * How many product and part rules a deal has live, or null when the server
+ * did not say.
  *
- * The two counts are the only durable record of a partial start — the `results`
- * array lives in the start response alone. They are optional on the wire, so a
- * server that omits them yields `null` ("we cannot say") rather than a
- * confident zero.
+ * `productRuleCount` / `partRuleCount` count every rule the deal ever made,
+ * cancelled ones included. Before ask 62 that was the same number for an
+ * ACTIVE deal; now an edit that removes a target cancels its rule and the
+ * counts stay high. So on an ACTIVE deal whose detail carries `rules`, count
+ * the active ones. An ENDED deal keeps the stored counts: every rule there is
+ * inactive, and the counts say how many it once ran.
  */
-export function startedTargetCount(deal: Deal): number | null {
+export function liveRuleCounts(
+  deal: Deal | DealDetail,
+): { product: number; part: number } | null {
+  const rules = "rules" in deal ? deal.rules : undefined;
+  if (deal.status === "ACTIVE" && rules && (rules.products || rules.parts)) {
+    return {
+      product: (rules.products ?? []).filter((r) => r.isActive).length,
+      part: (rules.parts ?? []).filter((r) => r.isActive).length,
+    };
+  }
   if (deal.productRuleCount === undefined && deal.partRuleCount === undefined) {
     return null;
   }
-  return (deal.productRuleCount ?? 0) + (deal.partRuleCount ?? 0);
+  return { product: deal.productRuleCount ?? 0, part: deal.partRuleCount ?? 0 };
+}
+
+/**
+ * How many of a deal's targets became live rules.
+ *
+ * The rule counts are the only durable record of a partial start or edit: the
+ * `results` arrays live in those responses alone. They are optional on the
+ * wire, so a server that omits them yields `null` ("we cannot say") rather
+ * than a confident zero.
+ */
+export function startedTargetCount(deal: Deal | DealDetail): number | null {
+  const counts = liveRuleCounts(deal);
+  return counts === null ? null : counts.product + counts.part;
 }
 
 /**
@@ -279,7 +376,7 @@ export function startedTargetCount(deal: Deal): number | null {
  * Only meaningful once a deal has left DRAFT/SCHEDULED — before that, zero
  * rules is the correct state, not a shortfall.
  */
-export function failedTargetCount(deal: Deal): number | null {
+export function failedTargetCount(deal: Deal | DealDetail): number | null {
   if (deal.status === "DRAFT" || deal.status === "SCHEDULED") return null;
   const started = startedTargetCount(deal);
   if (started === null) return null;
