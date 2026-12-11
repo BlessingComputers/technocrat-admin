@@ -338,6 +338,20 @@ export interface OrderCustomerInfo {
   customerId?: string | null;
   email?: string | null;
   phone?: string | null;
+  /** Delivery contact numbers on the order, used when the profile has none. */
+  shippingPhone?: string | null;
+  billingPhone?: string | null;
+}
+
+/** The slice of `GET /v1/admin/customers/:id` the order customer card reads. */
+export interface OrderCustomerRecord {
+  id: string;
+  customerId?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  totalOrders?: number | null;
 }
 
 // ── Unified list row ──────────────────────────────────────────────────────────

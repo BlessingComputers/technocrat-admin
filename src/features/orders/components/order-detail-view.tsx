@@ -135,6 +135,8 @@ export function OrderDetailView({ manualOrderId }: OrderDetailViewProps) {
               customerId: order.customer?.customerId,
               email: order.customer?.email,
               phone: order.customer?.phone,
+              shippingPhone: order.shippingAddress?.phone,
+              billingPhone: order.billingAddress?.phone,
             }}
           />
           <OrderSummaryCard
