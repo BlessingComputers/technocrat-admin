@@ -11,6 +11,7 @@ import type {
   GatewayOrderPayment,
   GatewayStatusHistoryEntry,
   ManualOrder,
+  OrderCustomerRecord,
   OrdersEnvelope,
 } from "../types/orders";
 
@@ -86,7 +87,7 @@ export const ordersService = {
    * import (ARCHITECTURE.md rule 2).
    */
   getOrderCustomer: (customerId: string) =>
-    api.get<{ id: string; totalOrders?: number | null }>(
+    api.get<OrderCustomerRecord>(
       API_ENDPOINTS.customerMgt.detail(customerId),
     ),
 

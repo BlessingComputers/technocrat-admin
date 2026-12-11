@@ -6,6 +6,7 @@ import { AppIcon } from "@/components/shared/app-icon";
 import { useOrderCustomer } from "../../api/orders.queries";
 import type { OrderCustomerInfo } from "../../types/orders";
 import { MetaLabel } from "@/components/shared/meta-label";
+import { resolveContactPhone } from "../../utils/contact-phone";
 
 /**
  * "3 paid orders", from the customer record. Paid, because `totalOrders` only
@@ -29,9 +30,24 @@ interface OrderCustomerCardProps {
  * wall of empty fields.
  */
 export function OrderCustomerCard({ customer }: OrderCustomerCardProps) {
-  const name = customer.name?.trim();
-  const hasContact = Boolean(customer.email || customer.phone);
-  const paidOrders = paidOrdersLabel(useOrderCustomer(customer.id).data?.totalOrders);
+  // Gateway orders carry only the customer id, so the record fills the name,
+  // code, email and phone they would otherwise go without.
+  const record = useOrderCustomer(customer.id).data;
+  const recordName = [record?.firstName, record?.lastName]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+  const name = customer.name?.trim() || recordName;
+  const customerCode = record?.customerId || customer.customerId;
+  const email = customer.email || record?.email;
+  const contact = resolveContactPhone({
+    orderCustomerPhone: customer.phone,
+    profilePhone: record?.phone,
+    shippingPhone: customer.shippingPhone,
+    billingPhone: customer.billingPhone,
+  });
+  const hasContact = Boolean(email || contact);
+  const paidOrders = paidOrdersLabel(record?.totalOrders);
 
   // Inverted panel: `bg-foreground` flips with the theme, so it is near-black in
   // light mode and near-WHITE in dark. No hue role survives that — `-ink` and the
@@ -50,13 +66,13 @@ export function OrderCustomerCard({ customer }: OrderCustomerCardProps) {
           {name ? (
             <>
               <p className="text-lg font-semibold leading-tight">{name}</p>
-              {customer.customerId && (
+              {customerCode && (
                 <p className="text-xs font-mono text-background/90 font-semibold mt-1">
-                  {customer.customerId}
+                  {customerCode}
                 </p>
               )}
             </>
-          ) : customer.customerId ? (
+          ) : customerCode ? (
             // Gateway orders carry only an id — make it the hero rather than
             // showing an empty "unnamed" line.
             <>
@@ -64,7 +80,7 @@ export function OrderCustomerCard({ customer }: OrderCustomerCardProps) {
                 Customer ID
               </MetaLabel>
               <p className="text-base font-mono font-semibold text-background/90 leading-tight mt-1 break-all">
-                {customer.customerId}
+                {customerCode}
               </p>
             </>
           ) : (
@@ -92,25 +108,39 @@ export function OrderCustomerCard({ customer }: OrderCustomerCardProps) {
 
         {hasContact && (
           <div className="pt-4 border-t border-background/10 space-y-3">
-            {customer.email && (
+            {email && (
               <a
-                href={`mailto:${customer.email}`}
+                href={`mailto:${email}`}
                 className="flex items-center gap-3 text-xs text-background/70 hover:text-background transition-colors"
               >
                 <AppIcon icon="solar:letter-linear" className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{customer.email}</span>
+                <span className="truncate">{email}</span>
               </a>
             )}
-            {customer.phone && (
+            {contact && (
               <a
-                href={`tel:${customer.phone}`}
-                className="flex items-center gap-3 text-xs text-background/70 hover:text-background transition-colors"
+                href={`tel:${contact.phone}`}
+                className="flex items-start gap-3 text-xs text-background/70 hover:text-background transition-colors"
               >
-                <AppIcon icon="solar:phone-linear" className="w-3.5 h-3.5 shrink-0" />
-                {customer.phone}
+                <AppIcon icon="solar:phone-linear" className="w-3.5 h-3.5 shrink-0 mt-px" />
+                <span>
+                  {contact.phone}
+                  {contact.source !== "profile" && (
+                    <span className="block text-[11px] text-background/60">
+                      From the {contact.source}
+                    </span>
+                  )}
+                </span>
               </a>
             )}
           </div>
+        )}
+
+        {!contact && (
+          <p className="pt-4 border-t border-background/10 flex items-center gap-3 text-xs text-background/60">
+            <AppIcon icon="solar:phone-linear" className="w-3.5 h-3.5 shrink-0" />
+            No phone number on this order or profile
+          </p>
         )}
       </div>
     </Card>
