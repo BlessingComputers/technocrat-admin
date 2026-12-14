@@ -10,6 +10,7 @@ import { PRICE_AGE_QUERY_KEY } from "@/lib/utils/price-age";
 import { refreshCatalogEditViews } from "@/lib/utils/catalog-edit-refresh";
 import { BULK_PRICE_CONCURRENCY, runLimited } from "@/lib/utils/bulk-price";
 import { productsService } from "./products.service";
+import { refreshStorefront } from "./storefront-revalidate.client";
 import type {
   BrandInput,
   BulkEditProductsInput,
@@ -397,6 +398,7 @@ export function useCreateCategory() {
     mutationFn: (data: CategoryInput) => productsService.createCategory(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: productKeys.categories });
+      void refreshStorefront("categories");
     },
   });
 }
@@ -413,6 +415,7 @@ export function useUpdateCategory() {
     }) => productsService.updateCategory(categoryId, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: productKeys.categories });
+      void refreshStorefront("categories");
     },
   });
 }
@@ -424,6 +427,7 @@ export function useDeleteCategory() {
       productsService.deleteCategory(categoryId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: productKeys.categories });
+      void refreshStorefront("categories");
     },
   });
 }
@@ -440,6 +444,7 @@ export function useMoveCategory() {
     }) => productsService.moveCategory(categoryId, newParentId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: productKeys.categories });
+      void refreshStorefront("categories");
     },
   });
 }
@@ -458,6 +463,7 @@ export function useCreateSubcategory() {
       queryClient.invalidateQueries({
         queryKey: [...productKeys.subcategories, variables.categoryId],
       });
+      void refreshStorefront("categories");
     },
   });
 }
@@ -478,6 +484,7 @@ export function useUpdateSubcategory() {
       queryClient.invalidateQueries({
         queryKey: [...productKeys.subcategories, variables.categoryId],
       });
+      void refreshStorefront("categories");
     },
   });
 }
@@ -496,6 +503,7 @@ export function useDeleteSubcategory() {
       queryClient.invalidateQueries({
         queryKey: [...productKeys.subcategories, variables.categoryId],
       });
+      void refreshStorefront("categories");
     },
   });
 }
@@ -514,6 +522,7 @@ export function useReorderSubcategories() {
       queryClient.invalidateQueries({
         queryKey: [...productKeys.subcategories, variables.categoryId],
       });
+      void refreshStorefront("categories");
     },
   });
 }

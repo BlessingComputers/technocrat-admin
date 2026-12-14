@@ -96,6 +96,12 @@ interface ServerEnv {
   imageHosts: string[];
   /** Customer storefront origin used by server-side promotion link discovery. */
   storefrontUrl: string | undefined;
+  /**
+   * Shared secret for the storefront's `POST /api/revalidate`. Must equal the
+   * storefront's `REVALIDATE_SECRET`. Unset, category saves still work but the
+   * store shows them only when its hourly cache runs out.
+   */
+  storefrontRevalidateSecret: string | undefined;
   /** Claude (Anthropic) key for the AI smart-paste routes. Optional — the adapter validates it. */
   claudeApiKey: string | undefined;
   /**
@@ -129,6 +135,7 @@ export function serverEnv(): ServerEnv {
     apiBaseUrl: `${origin}/api`,
     imageHosts: hosts?.length ? hosts : DEFAULT_IMAGE_HOSTS,
     storefrontUrl: process.env.STOREFRONT_URL,
+    storefrontRevalidateSecret: process.env.STOREFRONT_REVALIDATE_SECRET,
     claudeApiKey: process.env.CLAUDE_API_KEY,
     posthog: {
       apiKey: process.env.POSTHOG_PERSONAL_API_KEY,
