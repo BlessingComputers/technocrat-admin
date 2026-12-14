@@ -15,7 +15,7 @@ export interface CategorySplit {
 }
 
 /** Children come back as full objects; the type also allows bare ids. */
-function childCategories(category: ProductCategory): ProductCategory[] {
+export function childCategories(category: ProductCategory): ProductCategory[] {
   return (category.children ?? []).filter(
     (child): child is ProductCategory => typeof child !== "string",
   );
@@ -65,4 +65,67 @@ export function findCategoryBySlug(
   }
 
   return undefined;
+}
+
+/** One top-level category and the subcategories shown under it. */
+export interface CategoryTreeNode {
+  category: ProductCategory;
+  children: ProductCategory[];
+}
+
+const matches = (category: ProductCategory, needle: string) =>
+  category.name.toLowerCase().includes(needle) ||
+  category.slug.toLowerCase().includes(needle);
+
+/**
+ * The staff tree, filtered by a search text on name or slug.
+ *
+ * A matching category keeps all its subcategories, so staff see what sits
+ * under it. A matching subcategory keeps its parent row, so it never shows
+ * without context. Blank text returns every top-level category.
+ */
+export function filterCategoryTree(
+  categories: ProductCategory[],
+  query: string,
+): CategoryTreeNode[] {
+  const needle = query.trim().toLowerCase();
+  const nodes = categories
+    .filter((category) => !category.parentId)
+    .map((category) => ({ category, children: childCategories(category) }));
+  if (!needle) return nodes;
+
+  return nodes.flatMap((node) => {
+    if (matches(node.category, needle)) return [node];
+    const children = node.children.filter((child) => matches(child, needle));
+    return children.length > 0 ? [{ ...node, children }] : [];
+  });
+}
+
+/** Moves the id at `from` to `to`; returns the same array when nothing moves. */
+export function moveId(ids: string[], from: number, to: number): string[] {
+  if (from === to || from < 0 || to < 0 || from >= ids.length || to >= ids.length) {
+    return ids;
+  }
+  const next = [...ids];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  return next;
+}
+
+/**
+ * Body for `PATCH /categories/:id/subcategories/reorder`. Every subcategory of
+ * the parent gets its position as `sortOrder`, because most rows share the
+ * default 0 and a partial list would leave ties the backend sorts at random.
+ */
+export function toReorderPayload(
+  ids: string[],
+): { subId: string; sortOrder: number }[] {
+  return ids.map((subId, sortOrder) => ({ subId, sortOrder }));
+}
+
+/** True when both lists hold the same ids, in any order. */
+export function sameIdSet(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const set = new Set(a);
+  return b.every((id) => set.has(id));
 }

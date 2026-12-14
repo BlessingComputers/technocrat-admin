@@ -69,6 +69,19 @@ export function useCategories() {
 }
 
 /**
+ * The whole category tree for the Brands & Categories page, hidden rows
+ * included. The product forms keep `useCategories`, which lists active rows
+ * only. The key sits under `productKeys.categories`, so every category
+ * mutation that refreshes the tree refreshes this one too.
+ */
+export function useStaffCategoryTree() {
+  return useQuery({
+    queryKey: [...productKeys.categories, "staff-tree"],
+    queryFn: () => productsService.getCategories({ includeInactive: true }),
+  });
+}
+
+/**
  * One category, with its banner gallery.
  *
  * Separate from `useCategories` on purpose: the tree that hook returns omits

@@ -465,7 +465,12 @@ export const productsService = {
     ),
 
   // ── Categories ─────────────────────────────────────────────────────
-  getCategories: () => api.get<ProductCategory[]>(products.categories),
+  getCategories: (params?: { includeInactive?: boolean }) =>
+    api.get<ProductCategory[]>(products.categories, {
+      params: {
+        includeInactive: params?.includeInactive ? "true" : undefined,
+      },
+    }),
 
   createCategory: (data: CategoryInput) =>
     api.post<ProductCategory>(products.categories, data),

@@ -50,13 +50,15 @@ export function CategoriesBrandsTaxonomyDoc() {
             title="Categories"
           >
             <p>
-              The <b>category tree</b>. The left panel lists your top-level
-              categories; pick one to manage its subcategories on the right. Each
-              category shows how many products it holds.
+              The <b>category tree</b>. Every category shows with its
+              subcategories underneath, so you see the whole catalogue at once.
+              Each row shows how many products it holds, and hidden ones say
+              Hidden.
             </p>
             <ul className="mt-3 space-y-2">
               <StepPoint icon="solar:add-circle-linear">Add a category or subcategory</StepPoint>
               <StepPoint icon="solar:pen-2-linear">Rename or edit one</StepPoint>
+              <StepPoint icon="solar:folder-path-connect-linear">Move or reorder a subcategory</StepPoint>
               <StepPoint icon="solar:trash-bin-trash-linear">Remove an empty one</StepPoint>
             </ul>
           </StepCard>
@@ -87,19 +89,35 @@ export function CategoriesBrandsTaxonomyDoc() {
           steps={[
             {
               title: "Add a top-level category",
-              body: 'On the Categories tab, click Add on the left panel. Give it a name (and a picture if you like), then save. It appears in the list with a product count of zero.',
+              body: 'On the Categories tab, click "Add category". Give it a name (and a picture if you like), then save. It appears in the tree with a product count of zero.',
             },
             {
               title: "Add subcategories",
-              body: "Click a category to select it, then use Add on the right panel to create subcategories inside it — Gaming and Business under Laptops, for example.",
+              body: 'Click "Add subcategory" at the end of a category\'s group, or choose it from the category\'s ⋯ menu. Gaming and Business under Laptops, for example.',
             },
             {
               title: "Edit or rename",
-              body: "Hover a row and use the pencil to rename a category or subcategory, or change its picture.",
+              body: "Open the ⋯ menu on a row and choose Edit to rename a category or subcategory, change its picture, or hide it.",
+            },
+            {
+              title: "Find one fast",
+              body: "Type in the search box to filter the tree by name or slug. A matching subcategory shows with its category. Collapse all closes every group; the arrow beside a category opens or closes just that one.",
+            },
+            {
+              title: "Move a subcategory",
+              body: 'Choose "Move to…" in the subcategory\'s ⋯ menu and pick the new category. Its products move with it, and its store link stays the same.',
+            },
+            {
+              title: "Change the order",
+              body: 'Drag a subcategory by its handle to a new place in its group. The stores show subcategories in this order. "Move up" and "Move down" in the ⋯ menu do the same without a drag.',
+            },
+            {
+              title: "Category banners",
+              body: "Choose Banners in a category's ⋯ menu to add or remove the large images at the top of its store page.",
             },
             {
               title: "Remove one",
-              body: "Use the bin icon to delete. A category or subcategory that still has products can't be deleted — move those products elsewhere first.",
+              body: "Choose Delete in the row's ⋯ menu. A category or subcategory that still has products can't be deleted — move those products elsewhere first.",
             },
           ]}
         />
