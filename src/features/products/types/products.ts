@@ -38,6 +38,8 @@ export interface ProductCategory {
   productCount?: number;
   /** `productCount` plus every descendant's. Sent on the category tree. */
   subtreeProductCount?: number;
+  /** Active parts filed directly under this category. Sent on the tree. */
+  partCount?: number;
   isActive: boolean;
   sortOrder?: number;
   parentId?: string;

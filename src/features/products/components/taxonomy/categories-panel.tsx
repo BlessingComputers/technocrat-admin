@@ -1,52 +1,78 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { Reorder } from "framer-motion";
 import { toast } from "react-hot-toast";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Input } from "@/components/ui/input";
 import { ConfirmModal } from "@/components/shared/confirm-modal";
 import { AppIcon } from "@/components/shared/app-icon";
 import { CategoriesListSkeleton } from "../products-skeletons";
-import { cn } from "@/lib/utils/cn";
 import { ApiError } from "@/lib/api/error";
 import { getErrorMessage } from "@/lib/api/error-message";
 import {
-  useCategories,
-  useSubcategories,
+  useStaffCategoryTree,
   useCreateCategory,
   useUpdateCategory,
   useDeleteCategory,
   useCreateSubcategory,
   useUpdateSubcategory,
   useDeleteSubcategory,
+  useMoveCategory,
+  useReorderSubcategories,
 } from "../../api/products.queries";
-import type {
-  ProductCategory,
-  ProductSubcategory,
-} from "../../types/products";
+import type { ProductCategory } from "../../types/products";
+import {
+  filterCategoryTree,
+  moveId,
+  sameIdSet,
+  toReorderPayload,
+} from "../../utils/category-tree";
 import {
   CategoryFormDialog,
   type CategoryFormValues,
 } from "./category-form-dialog";
-import { CategoryBannersSection } from "./category-banners-section";
+import {
+  AddSubcategoryRow,
+  CategoryTreeRow,
+  SubcategoryTreeRow,
+  type RowMenuItem,
+} from "./category-tree-rows";
+import { CategoryMoveDialog } from "./category-move-dialog";
+import { CategoryBannersSheet } from "./category-banners-sheet";
 
 const conflictMessage = (fallback: string) => (err: unknown) =>
   err instanceof ApiError && err.status === 409
     ? "Has products — reassign or remove them first"
     : getErrorMessage(err, fallback);
 
+/** A subcategory with the parent it sits under, for the edit/delete/move calls. */
+interface SubTarget {
+  sub: ProductCategory;
+  parentId: string;
+}
+
+/**
+ * Categories as one tree: every top-level category with its subcategories
+ * indented under it, all open, so staff never click to see what a category
+ * holds. Search filters by name or slug, each category closes on its own, and
+ * subcategories move to another category or reorder by drag (or by "Move up"
+ * and "Move down" in the row menu).
+ */
 export function CategoriesPanel() {
-  const { data: categories = [], isLoading } = useCategories();
-  const topLevel = categories.filter((c) => !c.parentId);
+  const { data: categories = [], isLoading } = useStaffCategoryTree();
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const activeId = selectedId ?? topLevel[0]?.id ?? "";
-  const activeCategory = topLevel.find((c) => c.id === activeId) ?? null;
-
-  const { data: subcategories = [], isLoading: subsLoading } =
-    useSubcategories(activeId);
+  const [query, setQuery] = useState("");
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  /**
+   * Order while a drag runs and until the refetch brings the saved order. Used
+   * only while it holds the same ids as the server's group, so a subcategory
+   * added, moved away or deleted meanwhile drops the stale order by itself.
+   */
+  const [orderOverride, setOrderOverride] = useState<Record<string, string[]>>({});
+  /** The order the last `onReorder` produced, read when the drag ends. */
+  const dragOrder = useRef<Record<string, string[]>>({});
 
   const createCategory = useCreateCategory();
   const updateCategory = useUpdateCategory();
@@ -54,29 +80,56 @@ export function CategoriesPanel() {
   const createSub = useCreateSubcategory();
   const updateSub = useUpdateSubcategory();
   const deleteSub = useDeleteSubcategory();
+  const moveCategory = useMoveCategory();
+  const reorderSubs = useReorderSubcategories();
 
-  // Dialog + delete state
+  // Dialog state. The `key` counters remount the form so it starts clean.
   const [catDialog, setCatDialog] = useState(false);
   const [editingCat, setEditingCat] = useState<ProductCategory | null>(null);
   const [catKey, setCatKey] = useState(0);
   const [deleteCat, setDeleteCat] = useState<ProductCategory | null>(null);
+  const [bannersFor, setBannersFor] = useState<ProductCategory | null>(null);
 
   const [subDialog, setSubDialog] = useState(false);
-  const [editingSub, setEditingSub] = useState<ProductSubcategory | null>(null);
+  const [subParentId, setSubParentId] = useState<string | null>(null);
+  const [editingSub, setEditingSub] = useState<ProductCategory | null>(null);
   const [subKey, setSubKey] = useState(0);
-  const [deleteSubTarget, setDeleteSubTarget] =
-    useState<ProductSubcategory | null>(null);
+  const [deleteSubTarget, setDeleteSubTarget] = useState<SubTarget | null>(null);
+  const [moveTarget, setMoveTarget] = useState<SubTarget | null>(null);
+
+  const searching = query.trim().length > 0;
+  const nodes = useMemo(() => filterCategoryTree(categories, query), [categories, query]);
+  const allNodes = useMemo(() => filterCategoryTree(categories, ""), [categories]);
+  const subTotal = allNodes.reduce((sum, n) => sum + n.children.length, 0);
+  const allCollapsed =
+    allNodes.length > 0 && allNodes.every((n) => collapsed.has(n.category.id));
+
+  const groupOrder = (parentId: string, serverIds: string[]) => {
+    const override = orderOverride[parentId];
+    return override && sameIdSet(override, serverIds) ? override : serverIds;
+  };
 
   const openCatDialog = (cat: ProductCategory | null) => {
     setEditingCat(cat);
     setCatKey((k) => k + 1);
     setCatDialog(true);
   };
-  const openSubDialog = (sub: ProductSubcategory | null) => {
+  const openSubDialog = (parentId: string, sub: ProductCategory | null) => {
+    setSubParentId(parentId);
     setEditingSub(sub);
     setSubKey((k) => k + 1);
     setSubDialog(true);
   };
+
+  const toggle = (id: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const toggleAll = () =>
+    setCollapsed(allCollapsed ? new Set() : new Set(allNodes.map((n) => n.category.id)));
 
   const submitCategory = (data: CategoryFormValues) => {
     const promise = editingCat
@@ -92,21 +145,28 @@ export function CategoriesPanel() {
   };
 
   const submitSubcategory = (data: CategoryFormValues) => {
-    if (!activeId) return;
+    if (!subParentId) return;
     const promise = editingSub
-      ? updateSub.mutateAsync({
-          categoryId: activeId,
-          subId: editingSub.id,
-          data,
-        })
-      : createSub.mutateAsync({ categoryId: activeId, data });
+      ? updateSub.mutateAsync({ categoryId: subParentId, subId: editingSub.id, data })
+      : createSub.mutateAsync({ categoryId: subParentId, data });
     toast.promise(promise, {
       loading: editingSub ? "Updating subcategory…" : "Adding subcategory…",
       success: `Subcategory “${data.name}” ${editingSub ? "updated" : "added"}`,
       error: (err) =>
         getErrorMessage(err, `Failed to ${editingSub ? "update" : "add"} subcategory`),
     });
-    promise.then(() => setSubDialog(false)).catch(() => {});
+    promise
+      .then(() => {
+        setSubDialog(false);
+        // A new subcategory in a closed category would be out of sight.
+        setCollapsed((prev) => {
+          if (!prev.has(subParentId)) return prev;
+          const next = new Set(prev);
+          next.delete(subParentId);
+          return next;
+        });
+      })
+      .catch(() => {});
   };
 
   const confirmDeleteCat = () => {
@@ -121,10 +181,10 @@ export function CategoriesPanel() {
   };
 
   const confirmDeleteSub = () => {
-    if (!deleteSubTarget || !activeId) return;
+    if (!deleteSubTarget) return;
     const promise = deleteSub.mutateAsync({
-      categoryId: activeId,
-      subId: deleteSubTarget.id,
+      categoryId: deleteSubTarget.parentId,
+      subId: deleteSubTarget.sub.id,
     });
     toast.promise(promise, {
       loading: "Deleting subcategory…",
@@ -134,187 +194,244 @@ export function CategoriesPanel() {
     promise.then(() => setDeleteSubTarget(null)).catch(() => {});
   };
 
+  const confirmMove = (newParentId: string) => {
+    if (!moveTarget) return;
+    const parentName =
+      allNodes.find((n) => n.category.id === newParentId)?.category.name ?? "the new category";
+    const promise = moveCategory.mutateAsync({
+      categoryId: moveTarget.sub.id,
+      newParentId,
+    });
+    toast.promise(promise, {
+      loading: "Moving subcategory…",
+      success: `“${moveTarget.sub.name}” moved to ${parentName}`,
+      error: (err) => getErrorMessage(err, "Failed to move subcategory"),
+    });
+    promise.then(() => setMoveTarget(null)).catch(() => {});
+  };
+
+  /** Saves a group's order. On failure the override goes, so the saved order shows again. */
+  const saveOrder = (parentId: string, ids: string[]) => {
+    setOrderOverride((prev) => ({ ...prev, [parentId]: ids }));
+    const promise = reorderSubs.mutateAsync({
+      categoryId: parentId,
+      order: toReorderPayload(ids),
+    });
+    toast.promise(promise, {
+      loading: "Saving order…",
+      success: "Order saved",
+      error: (err) => getErrorMessage(err, "Failed to save the order"),
+    });
+    promise.catch(() =>
+      setOrderOverride((prev) => {
+        const next = { ...prev };
+        delete next[parentId];
+        return next;
+      }),
+    );
+  };
+
+  const categoryMenu = (cat: ProductCategory): RowMenuItem[] => [
+    { label: "Edit", icon: "solar:pen-2-linear", onSelect: () => openCatDialog(cat) },
+    { label: "Banners", icon: "solar:gallery-wide-linear", onSelect: () => setBannersFor(cat) },
+    {
+      label: "Add subcategory",
+      icon: "solar:add-circle-linear",
+      onSelect: () => openSubDialog(cat.id, null),
+    },
+    {
+      label: "Delete",
+      icon: "solar:trash-bin-trash-linear",
+      onSelect: () => setDeleteCat(cat),
+      destructive: true,
+      separated: true,
+    },
+  ];
+
+  const subMenu = (
+    sub: ProductCategory,
+    parentId: string,
+    ids: string[],
+  ): RowMenuItem[] => {
+    const index = ids.indexOf(sub.id);
+    return [
+      { label: "Edit", icon: "solar:pen-2-linear", onSelect: () => openSubDialog(parentId, sub) },
+      {
+        label: "Move to…",
+        icon: "solar:folder-path-connect-linear",
+        onSelect: () => setMoveTarget({ sub, parentId }),
+      },
+      {
+        label: "Move up",
+        icon: "solar:arrow-up-linear",
+        onSelect: () => saveOrder(parentId, moveId(ids, index, index - 1)),
+        disabled: index <= 0,
+        separated: true,
+      },
+      {
+        label: "Move down",
+        icon: "solar:arrow-down-linear",
+        onSelect: () => saveOrder(parentId, moveId(ids, index, index + 1)),
+        disabled: index === -1 || index >= ids.length - 1,
+      },
+      {
+        label: "Delete",
+        icon: "solar:trash-bin-trash-linear",
+        onSelect: () => setDeleteSubTarget({ sub, parentId }),
+        destructive: true,
+        separated: true,
+      },
+    ];
+  };
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      {/* Top-level categories */}
+    <>
       <Card className="p-0 overflow-hidden">
-        <div className="flex items-center justify-between p-4 border-b border-border">
-          <h3 className="font-semibold text-foreground flex items-center gap-2">
-            <AppIcon icon="solar:folder-linear" className="size-5 text-primary-ink" />
-            Categories
-          </h3>
+        <div className="flex flex-wrap items-center gap-3 border-b border-border p-4">
+          <div className="mr-auto min-w-0">
+            <h3 className="flex items-center gap-2 font-semibold text-foreground">
+              <AppIcon icon="solar:folder-linear" className="size-5 text-primary-ink" />
+              Categories
+            </h3>
+            {!isLoading && (
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {allNodes.length} categories · {subTotal} subcategories
+              </p>
+            )}
+          </div>
+          <div className="relative w-full sm:w-64">
+            <AppIcon
+              icon="solar:magnifer-linear"
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search categories"
+              aria-label="Search categories and subcategories"
+              className="h-9 pl-9"
+            />
+          </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-9 rounded-lg text-xs font-medium"
+            onClick={toggleAll}
+            disabled={searching || allNodes.length === 0}
+          >
+            <AppIcon
+              icon={allCollapsed ? "solar:alt-arrow-down-linear" : "solar:alt-arrow-up-linear"}
+              className="size-4 mr-1"
+            />
+            {allCollapsed ? "Expand all" : "Collapse all"}
+          </Button>
           <Button
             size="sm"
             variant="outline"
-            className="h-8 rounded-lg font-medium text-xs"
+            className="h-9 rounded-lg text-xs font-medium"
             onClick={() => openCatDialog(null)}
           >
             <AppIcon icon="solar:add-circle-linear" className="size-4 mr-1" />
-            Add
+            Add category
           </Button>
         </div>
 
         {isLoading ? (
           <CategoriesListSkeleton />
-        ) : topLevel.length === 0 ? (
+        ) : allNodes.length === 0 ? (
           <p className="p-8 text-center text-sm text-muted-foreground">
             No categories yet.
           </p>
+        ) : nodes.length === 0 ? (
+          <p className="p-8 text-center text-sm text-muted-foreground">
+            No category or subcategory matches “{query.trim()}”.
+          </p>
         ) : (
-          <div className="divide-y divide-border/60 max-h-[28rem] overflow-y-auto">
-            {topLevel.map((cat) => {
-              const isActive = cat.id === activeId;
+          <ul className="divide-y divide-border/60" aria-label="Category tree">
+            {nodes.map(({ category, children }) => {
+              const expanded = searching || !collapsed.has(category.id);
+              const fullGroup =
+                allNodes.find((n) => n.category.id === category.id)?.children ?? children;
+              const ids = groupOrder(
+                category.id,
+                fullGroup.map((c) => c.id),
+              );
+              const byId = new Map(children.map((c) => [c.id, c]));
+              const shown = ids.flatMap((id) => byId.get(id) ?? []);
+
               return (
-                <div
-                  key={cat.id}
-                  className={cn(
-                    "group flex items-center gap-3 px-4 py-3 cursor-pointer transition-colors",
-                    isActive ? "bg-primary/5" : "hover:bg-muted/30",
-                  )}
-                  onClick={() => setSelectedId(cat.id)}
-                >
-                  <RowThumb
-                    imageUrl={cat.imageUrl}
-                    name={cat.name}
-                    fallbackIcon={
-                      isActive ? "solar:folder-open-bold" : "solar:folder-linear"
-                    }
-                    active={isActive}
+                <li key={category.id}>
+                  <CategoryTreeRow
+                    category={category}
+                    subCount={fullGroup.length}
+                    expanded={expanded}
+                    canToggle={!searching}
+                    onToggle={() => toggle(category.id)}
+                    menu={categoryMenu(category)}
                   />
-                  <div className="min-w-0 flex-1">
-                    <p
-                      className={cn(
-                        "text-sm font-semibold truncate",
-                        isActive ? "text-primary-ink" : "text-foreground",
-                      )}
+                  {expanded && (
+                    <div
+                      id={`category-children-${category.id}`}
+                      className="ml-[2.6rem] mb-2 border-l border-border sm:ml-[2.85rem]"
                     >
-                      {cat.name}
-                    </p>
-                    <p className="text-xs text-muted-foreground font-mono truncate">
-                      {cat.slug}
-                    </p>
-                  </div>
-                  <Badge variant="muted" className="text-xs shrink-0">
-                    {cat.productCount ?? 0}
-                  </Badge>
-                  <div className="flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <RowAction
-                      icon="solar:pen-2-linear"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openCatDialog(cat);
-                      }}
-                    />
-                    <RowAction
-                      icon="solar:trash-bin-trash-linear"
-                      destructive
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeleteCat(cat);
-                      }}
-                    />
-                  </div>
-                </div>
+                      {shown.length > 0 && (
+                        <Reorder.Group
+                          as="ul"
+                          axis="y"
+                          values={shown.map((c) => c.id)}
+                          onReorder={(next: string[]) => {
+                            dragOrder.current[category.id] = next;
+                            setOrderOverride((prev) => ({ ...prev, [category.id]: next }));
+                          }}
+                          aria-label={`Subcategories of ${category.name}`}
+                        >
+                          {shown.map((sub) => (
+                            <SubcategoryTreeRow
+                              key={sub.id}
+                              sub={sub}
+                              draggable={!searching && shown.length > 1}
+                              onDragEnd={() => {
+                                const next = dragOrder.current[category.id];
+                                delete dragOrder.current[category.id];
+                                const saved = fullGroup.map((c) => c.id);
+                                if (next && next.join() !== saved.join()) {
+                                  saveOrder(category.id, next);
+                                }
+                              }}
+                              menu={subMenu(sub, category.id, ids)}
+                            />
+                          ))}
+                        </Reorder.Group>
+                      )}
+                      {!searching && (
+                        <ul>
+                          <AddSubcategoryRow
+                            parentName={category.name}
+                            onClick={() => openSubDialog(category.id, null)}
+                          />
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
       </Card>
 
-      {/* Subcategories of the active category */}
-      <Card className="p-0 overflow-hidden">
-        <div className="flex items-center justify-between p-4 border-b border-border">
-          <div className="min-w-0">
-            <h3 className="font-semibold text-foreground truncate">
-              Subcategories
-            </h3>
-            <p className="text-xs text-muted-foreground truncate">
-              {activeCategory ? `In ${activeCategory.name}` : "Select a category"}
-            </p>
-          </div>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 rounded-lg font-medium text-xs"
-            disabled={!activeId}
-            onClick={() => openSubDialog(null)}
-          >
-            <AppIcon icon="solar:add-circle-linear" className="size-4 mr-1" />
-            Add
-          </Button>
-        </div>
+      <CategoryBannersSheet category={bannersFor} onClose={() => setBannersFor(null)} />
 
-        {!activeId ? (
-          <p className="p-8 text-center text-sm text-muted-foreground">
-            Select a category to manage its subcategories.
-          </p>
-        ) : subsLoading ? (
-          <div className="p-4 space-y-2">
-            {[1, 2].map((i) => (
-              <Skeleton key={i} className="h-12 rounded-lg" />
-            ))}
-          </div>
-        ) : subcategories.length === 0 ? (
-          <p className="p-8 text-center text-sm text-muted-foreground">
-            No subcategories in this category yet.
-          </p>
-        ) : (
-          <div className="divide-y divide-border/60 max-h-[28rem] overflow-y-auto">
-            {subcategories.map((sub) => (
-              <div
-                key={sub.id}
-                className="group flex items-center gap-3 px-4 py-3 hover:bg-muted/30"
-              >
-                <RowThumb
-                  imageUrl={sub.imageUrl}
-                  name={sub.name}
-                  fallbackIcon="solar:folder-linear"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-foreground truncate">
-                    {sub.name}
-                  </p>
-                  <p className="text-xs text-muted-foreground font-mono truncate">
-                    {sub.slug}
-                  </p>
-                </div>
-                {!sub.isActive && (
-                  <Badge variant="muted" className="text-xs shrink-0">
-                    Hidden
-                  </Badge>
-                )}
-                <div className="flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <RowAction
-                    icon="solar:pen-2-linear"
-                    onClick={() => openSubDialog(sub)}
-                  />
-                  <RowAction
-                    icon="solar:trash-bin-trash-linear"
-                    destructive
-                    onClick={() => setDeleteSubTarget(sub)}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
-
-      {/* Storefront hero artwork for the selected category. Its own card, not a
-          field on the form dialog: a gallery with uploads and per-item actions
-          does not belong inside a modal, and banners are added to a category
-          that already exists rather than at creation time. */}
-      {activeCategory && (
-        <Card className="p-4">
-          <CategoryBannersSection
-            // Remounts on a category switch, which is what clears the pending
-            // upload queue — see the component's docblock.
-            key={activeCategory.id}
-            categoryId={activeCategory.id}
-            categoryName={activeCategory.name}
-          />
-        </Card>
-      )}
+      <CategoryMoveDialog
+        key={moveTarget?.sub.id ?? "none"}
+        sub={moveTarget?.sub ?? null}
+        currentParentId={moveTarget?.parentId ?? null}
+        categories={allNodes.map((n) => n.category)}
+        onClose={() => setMoveTarget(null)}
+        onMove={confirmMove}
+        isMoving={moveCategory.isPending}
+      />
 
       <CategoryFormDialog
         key={`cat-${catKey}`}
@@ -350,63 +467,11 @@ export function CategoriesPanel() {
         onClose={() => setDeleteSubTarget(null)}
         onConfirm={confirmDeleteSub}
         title="Delete subcategory?"
-        description={`Remove “${deleteSubTarget?.name ?? ""}”. Subcategories with products cannot be deleted.`}
+        description={`Remove “${deleteSubTarget?.sub.name ?? ""}”. Subcategories with products cannot be deleted.`}
         confirmText="Delete"
         variant="destructive"
         isPending={deleteSub.isPending}
       />
-    </div>
-  );
-}
-
-function RowThumb({
-  imageUrl,
-  name,
-  fallbackIcon,
-  active,
-}: {
-  imageUrl?: string;
-  name: string;
-  fallbackIcon: string;
-  active?: boolean;
-}) {
-  return (
-    <div className="size-9 rounded-lg bg-muted border border-border overflow-hidden flex items-center justify-center shrink-0">
-      {imageUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={imageUrl} alt={name} className="w-full h-full object-cover" />
-      ) : (
-        <AppIcon
-          icon={fallbackIcon}
-          className={cn("size-5", active ? "text-primary-ink" : "text-muted-foreground")}
-        />
-      )}
-    </div>
-  );
-}
-
-function RowAction({
-  icon,
-  onClick,
-  destructive,
-}: {
-  icon: string;
-  onClick: (e: React.MouseEvent) => void;
-  destructive?: boolean;
-}) {
-  return (
-    <Button
-      variant="ghost"
-      size="icon"
-      className={cn(
-        "size-7 rounded-md",
-        destructive
-          ? "text-destructive-ink hover:bg-destructive/10"
-          : "text-muted-foreground hover:text-primary-ink",
-      )}
-      onClick={onClick}
-    >
-      <AppIcon icon={icon} className="size-3.5" />
-    </Button>
+    </>
   );
 }
