@@ -10,6 +10,7 @@ import type {
   ManualInvoiceListItem,
   ManualInvoiceListParams,
   ManualInvoiceListResult,
+  PaymentBankAccount,
   RefundItemInput,
   RefundRecord,
   RejectedInvoicesEnvelope,
@@ -118,6 +119,12 @@ export const invoiceService = {
 
   cancelManualInvoice: (manualInvoiceId: string) =>
     api.post<ManualInvoice>(E.manual.cancel(manualInvoiceId)),
+
+  /** For pro forma invoices. Public route, so no `orders:read` needed. */
+  getPaymentBankAccounts: () =>
+    api.get<PaymentBankAccount[]>(
+      API_ENDPOINTS.adminCheckout.bankAccounts.public,
+    ),
 
   // ── Detail ─────────────────────────────────────────────────────
   getInvoice: (invoiceId: string) => api.get<Invoice>(E.detail(invoiceId)),

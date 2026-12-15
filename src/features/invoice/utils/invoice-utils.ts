@@ -88,3 +88,11 @@ export function customerName(customer?: {
   if (!customer) return "—";
   return `${customer.firstName ?? ""} ${customer.lastName ?? ""}`.trim() || "—";
 }
+
+/** A list row's customer: the flat `customerName` first, then `customer`. */
+export function listCustomerName(row: {
+  customerName?: string;
+  customer?: { firstName?: string; lastName?: string } | null;
+}): string {
+  return row.customerName?.trim() || customerName(row.customer);
+}

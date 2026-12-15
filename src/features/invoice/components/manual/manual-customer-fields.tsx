@@ -19,7 +19,12 @@ export function ManualCustomerFields({
   form,
   onChange,
 }: ManualCustomerFieldsProps) {
-  const [addressOpen, setAddressOpen] = useState(false);
+  // Open at mount when a restored draft already has an address.
+  const [addressOpen, setAddressOpen] = useState(() =>
+    [form.addressLine1, form.addressLine2, form.city, form.state, form.postalCode, form.country].some(
+      (v) => v.trim() !== "",
+    ),
+  );
 
   const selectedLabel = form.customerId
     ? `${form.firstName} ${form.lastName}`.trim()
@@ -57,6 +62,15 @@ export function ManualCustomerFields({
           onChange={(v) => onChange({ lastName: v })}
         />
       </div>
+
+      <ManualField
+        label="Company name"
+        optional
+        placeholder="For a company that buys"
+        hint="Shows on the pro forma invoice. A created invoice does not keep it yet."
+        value={form.companyName}
+        onChange={(v) => onChange({ companyName: v })}
+      />
 
       <ManualField
         label="Email address"

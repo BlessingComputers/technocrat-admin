@@ -11,7 +11,10 @@ import type { ManualLineItemDraft } from "../../schemas/manual-invoice";
 interface AddItemModalProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
-  onAdd: (item: ManualLineItemDraft) => void;
+  /** Called with the new item, or with the changed item when `initial` is set. */
+  onSave: (item: ManualLineItemDraft) => void;
+  /** The item to edit. Leave out to add a new item. */
+  initial?: ManualLineItemDraft;
 }
 
 const EMPTY = {
@@ -22,9 +25,27 @@ const EMPTY = {
   unitPrice: "",
 };
 
-export function AddItemModal({ isOpen, onOpenChange, onAdd }: AddItemModalProps) {
-  // Remounted via a changing `key` in the parent, so the draft starts fresh.
-  const [draft, setDraft] = useState(EMPTY);
+function toDraft(item?: ManualLineItemDraft): typeof EMPTY {
+  if (!item) return EMPTY;
+  return {
+    productName: item.productName,
+    variantName: item.variantName,
+    sku: item.sku,
+    quantity: String(item.quantity),
+    unitPrice: String(item.unitPrice),
+  };
+}
+
+export function AddItemModal({
+  isOpen,
+  onOpenChange,
+  onSave,
+  initial,
+}: AddItemModalProps) {
+  // Remounted via a changing `key` in the parent, so the draft starts from
+  // `initial` (edit) or empty (add).
+  const [draft, setDraft] = useState(() => toDraft(initial));
+  const isEdit = Boolean(initial);
 
   const update = (key: keyof typeof EMPTY, value: string) =>
     setDraft((prev) => ({ ...prev, [key]: value }));
@@ -47,7 +68,7 @@ export function AddItemModal({ isOpen, onOpenChange, onAdd }: AddItemModalProps)
       return;
     }
 
-    onAdd({
+    onSave({
       productName: draft.productName.trim(),
       variantName: draft.variantName.trim(),
       sku: draft.sku.trim(),
@@ -61,7 +82,7 @@ export function AddItemModal({ isOpen, onOpenChange, onAdd }: AddItemModalProps)
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md rounded-lg p-8">
         <DialogTitle className="text-xl font-semibold tracking-tight mb-6">
-          Add item
+          {isEdit ? "Edit item" : "Add item"}
         </DialogTitle>
 
         <form onSubmit={handleAdd} className="space-y-5">
@@ -124,7 +145,7 @@ export function AddItemModal({ isOpen, onOpenChange, onAdd }: AddItemModalProps)
               type="submit"
               className="h-11 rounded-lg bg-primary px-10 font-medium text-primary-foreground"
             >
-              Add item
+              {isEdit ? "Save changes" : "Add item"}
             </Button>
           </div>
         </form>

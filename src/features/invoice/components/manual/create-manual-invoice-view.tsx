@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "react-hot-toast";
@@ -21,6 +21,12 @@ import { ManualItemsTable } from "./manual-items-table";
 import { ManualChargesSummary } from "./manual-charges-summary";
 import { ManualPaymentFields } from "./manual-payment-fields";
 import { AddItemModal } from "./add-item-modal";
+import { DownloadProformaButton } from "./download-proforma-button";
+import { PROFORMA_VALID_DAYS } from "../../utils/invoice-pdf";
+import {
+  isBlankManualInvoiceForm,
+  manualInvoiceDraftStore,
+} from "../../utils/manual-invoice-draft";
 
 const BACK_HREF = "/invoices?tab=manual";
 
@@ -35,6 +41,46 @@ export function CreateManualInvoiceView() {
   );
   const [addItemKey, setAddItemKey] = useState(0);
   const [isAddItemOpen, setAddItemOpen] = useState(false);
+  /** The row the dialog edits; null when it adds a new item. */
+  const [editIndex, setEditIndex] = useState<number | null>(null);
+
+  // ── Draft (survives a reload) ──────────────────────────────────────────
+  // `ready` holds autosave until the stored draft is read, so the empty first
+  // render cannot overwrite it. `fieldsKey` remounts the customer fields after
+  // a restore or a clear, so the address panel opens when it has values.
+  const [draft, setDraft] = useState<{ ready: boolean; restoredAt: number | null }>(
+    { ready: false, restoredAt: null },
+  );
+  const [fieldsKey, setFieldsKey] = useState(0);
+  const finished = useRef(false);
+
+  useEffect(() => {
+    const loaded = manualInvoiceDraftStore.load();
+    if (loaded) {
+      // One-shot restore from localStorage on mount (the server has no draft).
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setForm(loaded.form);
+      setFieldsKey((k) => k + 1);
+    }
+    setDraft({ ready: true, restoredAt: loaded?.savedAt ?? null });
+  }, []);
+
+  useEffect(() => {
+    if (!draft.ready) return;
+    const t = setTimeout(() => {
+      if (finished.current) return;
+      if (isBlankManualInvoiceForm(form)) manualInvoiceDraftStore.clear();
+      else manualInvoiceDraftStore.save(form);
+    }, 400);
+    return () => clearTimeout(t);
+  }, [form, draft.ready]);
+
+  const clearForm = () => {
+    manualInvoiceDraftStore.clear();
+    setForm(EMPTY_MANUAL_INVOICE_FORM);
+    setFieldsKey((k) => k + 1);
+    setDraft({ ready: true, restoredAt: null });
+  };
 
   const issuedByName = staffSession
     ? `${staffSession.firstName} ${staffSession.lastName}`.trim()
@@ -43,8 +89,14 @@ export function CreateManualInvoiceView() {
   const update = (patch: Partial<ManualInvoiceFormState>) =>
     setForm((prev) => ({ ...prev, ...patch }));
 
-  const addItem = (item: ManualLineItemDraft) =>
-    setForm((prev) => ({ ...prev, lineItems: [...prev.lineItems, item] }));
+  const saveItem = (item: ManualLineItemDraft) =>
+    setForm((prev) => ({
+      ...prev,
+      lineItems:
+        editIndex === null
+          ? [...prev.lineItems, item]
+          : prev.lineItems.map((existing, i) => (i === editIndex ? item : existing)),
+    }));
 
   const removeItem = (index: number) =>
     setForm((prev) => ({
@@ -52,8 +104,9 @@ export function CreateManualInvoiceView() {
       lineItems: prev.lineItems.filter((_, i) => i !== index),
     }));
 
-  const openAddItem = () => {
-    setAddItemKey((k) => k + 1); // remount → fresh draft
+  const openItemDialog = (index: number | null) => {
+    setEditIndex(index);
+    setAddItemKey((k) => k + 1); // remount → draft from the row, or empty
     setAddItemOpen(true);
   };
 
@@ -69,6 +122,8 @@ export function CreateManualInvoiceView() {
 
     createMutation.mutate(parsed.data, {
       onSuccess: (created) => {
+        finished.current = true;
+        manualInvoiceDraftStore.clear();
         const id = created?.manualInvoiceId;
         router.push(id ? `/invoices/manual/${id}` : BACK_HREF);
       },
@@ -89,17 +144,44 @@ export function CreateManualInvoiceView() {
           Create Invoice
         </h1>
         <p className="text-sm font-medium text-muted-foreground">
-          Record an offline sale where payment was already collected.
+          Record an offline sale where payment was already collected. If the
+          customer pays later, download a pro forma invoice instead. It is
+          valid for {PROFORMA_VALID_DAYS} days and is not saved.
         </p>
       </div>
 
+      {draft.restoredAt !== null && (
+        <div className="flex items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3">
+          <AppIcon
+            icon="solar:history-linear"
+            className="h-5 w-5 shrink-0 text-primary-ink"
+          />
+          <p className="text-sm font-medium text-foreground">
+            We restored the form you did not finish (saved{" "}
+            {new Date(draft.restoredAt).toLocaleString("en-NG", {
+              dateStyle: "medium",
+              timeStyle: "short",
+            })}
+            ).
+          </p>
+          <button
+            type="button"
+            onClick={clearForm}
+            className="ml-auto shrink-0 text-xs font-medium text-muted-foreground hover:text-destructive-ink"
+          >
+            Clear form
+          </button>
+        </div>
+      )}
+
       <Card className="p-8">
         <form onSubmit={handleSubmit} className="space-y-8">
-          <ManualCustomerFields form={form} onChange={update} />
+          <ManualCustomerFields key={fieldsKey} form={form} onChange={update} />
 
           <ManualItemsTable
             items={form.lineItems}
-            onAddClick={openAddItem}
+            onAddClick={() => openItemDialog(null)}
+            onEdit={openItemDialog}
             onRemove={removeItem}
           />
 
@@ -118,8 +200,12 @@ export function CreateManualInvoiceView() {
               variant="ghost"
               className="h-12 rounded-lg px-8 font-medium text-muted-foreground"
             >
-              <Link href={BACK_HREF}>Cancel</Link>
+              {/* Cancel means "drop this invoice", so the draft goes too. */}
+              <Link href={BACK_HREF} onClick={() => manualInvoiceDraftStore.clear()}>
+                Cancel
+              </Link>
             </Button>
+            <DownloadProformaButton form={form} />
             <Button
               type="submit"
               disabled={createMutation.isPending}
@@ -135,7 +221,8 @@ export function CreateManualInvoiceView() {
         key={addItemKey}
         isOpen={isAddItemOpen}
         onOpenChange={setAddItemOpen}
-        onAdd={addItem}
+        onSave={saveItem}
+        initial={editIndex === null ? undefined : form.lineItems[editIndex]}
       />
     </div>
   );

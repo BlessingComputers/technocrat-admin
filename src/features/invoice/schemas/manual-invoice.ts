@@ -70,6 +70,11 @@ export interface ManualLineItemDraft {
 export interface ManualInvoiceFormState {
   firstName: string;
   lastName: string;
+  /**
+   * Prints on the pro forma only. The backend's manual-invoice customer has no
+   * company field yet (backend ask 70), so the payload leaves it out.
+   */
+  companyName: string;
   email: string;
   phone: string;
   customerId: string;
@@ -92,6 +97,7 @@ export interface ManualInvoiceFormState {
 export const EMPTY_MANUAL_INVOICE_FORM: ManualInvoiceFormState = {
   firstName: "",
   lastName: "",
+  companyName: "",
   email: "",
   phone: "",
   customerId: "",

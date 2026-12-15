@@ -203,6 +203,8 @@ export const API_ENDPOINTS = {
       id: (id: string) => endpoint(`/v1/checkout/admin/bank-accounts/${id}`),
       fallbackId: (id: string) =>
         endpoint(`/v1/admin/checkout/bank-accounts/${id}`),
+      /** Active accounts only, primary first. Public: needs no permission. */
+      public: endpoint("/v1/checkout/bank-accounts"),
     },
     stats: {
       base: endpoint("/v1/checkout/admin/stats"),
