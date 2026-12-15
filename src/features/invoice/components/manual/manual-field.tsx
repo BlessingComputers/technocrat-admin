@@ -10,6 +10,8 @@ interface ManualFieldProps {
   type?: string;
   required?: boolean;
   optional?: boolean;
+  /** A short note under the input. */
+  hint?: string;
   className?: string;
 }
 
@@ -22,6 +24,7 @@ export function ManualField({
   type = "text",
   required,
   optional,
+  hint,
   className,
 }: ManualFieldProps) {
   return (
@@ -40,6 +43,9 @@ export function ManualField({
         onChange={(e) => onChange(e.target.value)}
         className="h-11 rounded-lg bg-muted/50 border-border font-semibold focus:bg-card transition-all"
       />
+      {hint && (
+        <p className="ml-1 text-xs font-medium text-muted-foreground">{hint}</p>
+      )}
     </div>
   );
 }

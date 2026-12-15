@@ -57,6 +57,8 @@ export interface InvoicePdfData {
   orderRef?: string;
   currency: string;
   customer: {
+    /** Pro forma only, for now: the manual-invoice API has no company field. */
+    company?: string;
     name: string;
     phone?: string;
     email?: string;
@@ -195,7 +197,7 @@ export function proformaNumber(at: Date): string {
 export function proformaPdfData(
   input: CreateManualInvoiceInput,
   bankAccounts: InvoicePdfBankAccount[],
-  at: Date = new Date(),
+  { companyName, at = new Date() }: { companyName?: string; at?: Date } = {},
 ): InvoicePdfData {
   const items = input.lineItems.map((item) => ({
     name: item.productName,
@@ -221,6 +223,7 @@ export function proformaPdfData(
     statusLabel: "Awaiting payment",
     currency: input.currency || "NGN",
     customer: {
+      company: companyName?.trim() || undefined,
       name: fullName(input.customer) || "Customer",
       phone: input.customer.phone,
       email: input.customer.email,
@@ -476,7 +479,10 @@ export async function buildInvoicePdf(
   const c = data.customer;
   const billEnd = block(
     "Bill to",
-    [c.name, ...c.addressLines, c.phone, c.email].filter((l): l is string => Boolean(l)),
+    // A company bills first (bold); the contact person follows.
+    [c.company, c.name, ...c.addressLines, c.phone, c.email].filter(
+      (l): l is string => Boolean(l),
+    ),
     M + colW,
   );
 

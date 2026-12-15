@@ -51,7 +51,7 @@ export function DownloadProformaButton({ form }: DownloadProformaButtonProps) {
       if (!accounts.length) {
         toast("No active bank account. The PDF asks the customer to write for one.");
       }
-      await downloadInvoicePdf(proformaPdfData(parsed.data, accounts));
+      await downloadInvoicePdf(proformaPdfData(parsed.data, accounts, { companyName: form.companyName }));
     } catch (error) {
       console.error("Pro forma PDF failed", error);
       toast.error("Could not make the PDF. Try again.");

@@ -64,6 +64,15 @@ export function ManualCustomerFields({
       </div>
 
       <ManualField
+        label="Company name"
+        optional
+        placeholder="For a company that buys"
+        hint="Shows on the pro forma invoice. A created invoice does not keep it yet."
+        value={form.companyName}
+        onChange={(v) => onChange({ companyName: v })}
+      />
+
+      <ManualField
         label="Email address"
         type="email"
         placeholder="Enter email address"
