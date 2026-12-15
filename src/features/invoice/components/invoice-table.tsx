@@ -8,7 +8,7 @@ import { InvoiceStatusBadge } from "./invoice-status-badge";
 import { InvoiceTypeBadge } from "./invoice-type-badge";
 import { InvoiceEmptyState } from "./invoice-empty-state";
 import { InvoiceTableSkeleton } from "./invoice-skeletons";
-import { customerName, formatInvoiceDate } from "../utils/invoice-utils";
+import { formatInvoiceDate, listCustomerName } from "../utils/invoice-utils";
 import type { InvoiceListItem } from "../types/invoice";
 
 interface InvoiceTableProps {
@@ -78,7 +78,7 @@ export function InvoiceTable({
                 {inv.invoiceNumber}
               </td>
               <td className="px-6 py-4 text-sm text-foreground">
-                {customerName(inv.customer)}
+                {listCustomerName(inv)}
               </td>
               <td className="px-6 py-4">
                 {showRepresentative ? (

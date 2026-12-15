@@ -8,6 +8,7 @@ import type { ManualLineItemDraft } from "../../schemas/manual-invoice";
 interface ManualItemsTableProps {
   items: ManualLineItemDraft[];
   onAddClick: () => void;
+  onEdit: (index: number) => void;
   onRemove: (index: number) => void;
 }
 
@@ -16,6 +17,7 @@ const HEADERS = ["Product", "SKU", "Variant", "QTY", "Unit price", "Total", ""];
 export function ManualItemsTable({
   items,
   onAddClick,
+  onEdit,
   onRemove,
 }: ManualItemsTableProps) {
   return (
@@ -82,15 +84,27 @@ export function ManualItemsTable({
                   <td className="px-4 py-3 font-semibold text-foreground">
                     {formatPrice(item.quantity * item.unitPrice)}
                   </td>
-                  <td className="px-4 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => onRemove(index)}
-                      className="text-destructive-ink/70 transition-colors hover:text-destructive-ink"
-                      aria-label="Remove item"
-                    >
-                      <AppIcon icon="solar:trash-bin-trash-linear" className="h-4 w-4" />
-                    </button>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center justify-end gap-3">
+                      <button
+                        type="button"
+                        onClick={() => onEdit(index)}
+                        className="text-muted-foreground transition-colors hover:text-foreground"
+                        aria-label={`Edit ${item.productName}`}
+                        title="Edit item"
+                      >
+                        <AppIcon icon="solar:pen-2-linear" className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRemove(index)}
+                        className="text-destructive-ink/70 transition-colors hover:text-destructive-ink"
+                        aria-label={`Remove ${item.productName}`}
+                        title="Remove item"
+                      >
+                        <AppIcon icon="solar:trash-bin-trash-linear" className="h-4 w-4" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))

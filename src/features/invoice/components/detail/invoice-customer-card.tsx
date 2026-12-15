@@ -9,8 +9,13 @@ interface InvoiceCustomerCardProps {
   invoice: Invoice;
 }
 
+/** The backend sends `customerSnapshot`; `customer` is the older shape. */
+function invoiceCustomer(invoice: Invoice) {
+  return invoice.customerSnapshot ?? invoice.customer ?? null;
+}
+
 function addressLines(invoice: Invoice): string[] {
-  const a = invoice.billingAddress ?? invoice.customer?.address;
+  const a = invoice.billingAddress ?? invoiceCustomer(invoice)?.address;
   if (!a) return [];
   const line1 = [a.addressLine1, a.addressLine2].filter(Boolean).join(", ");
   const line2 = [a.city].filter(Boolean).join(", ");
@@ -19,7 +24,7 @@ function addressLines(invoice: Invoice): string[] {
 }
 
 export function InvoiceCustomerCard({ invoice }: InvoiceCustomerCardProps) {
-  const { customer } = invoice;
+  const customer = invoiceCustomer(invoice);
   const lines = addressLines(invoice);
 
   return (

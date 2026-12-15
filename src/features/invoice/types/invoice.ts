@@ -129,7 +129,9 @@ export interface InvoiceListItem {
   currency: string;
   totalAmount: number;
   refundStatus?: InvoiceRefundStatus;
-  customer: InvoiceCustomer | null;
+  /** The list endpoints send the name as a flat string, not `customer`. */
+  customerName?: string;
+  customer?: InvoiceCustomer | null;
   representative?: InvoiceRepresentative | null;
   orderId?: string;
   createdAt: string;
@@ -145,6 +147,9 @@ export interface Invoice extends InvoiceListItem {
   shippingCost: number;
   notes?: string;
   billingAddress: InvoiceAddress | null;
+  /** The customer as the backend sends it (`customer` is often absent). */
+  customerSnapshot?: InvoiceCustomer | null;
+  issuedAt?: string | null;
   lineItems: InvoiceLineItem[];
   timeline: InvoiceTimelineEntry[];
   customerDecision?: CustomerDecision | null;
@@ -297,4 +302,12 @@ export interface RefundItemInput {
   orderItemId: string;
   quantity: number;
   refundAmount: number;
+}
+
+/** An account customers pay into (`GET /checkout/bank-accounts`, public). */
+export interface PaymentBankAccount {
+  bankName: string;
+  accountName: string;
+  accountNumber: string;
+  isPrimary?: boolean;
 }

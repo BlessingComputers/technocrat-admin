@@ -46,7 +46,7 @@ export function toCsv<T>(rows: T[], columns: ExportColumn<T>[]): string {
   return `﻿${lines.join("\r\n")}`;
 }
 
-function download(blob: Blob, fileName: string) {
+export function downloadBlob(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -109,5 +109,5 @@ export async function exportRows<T>(
       : format === "xlsx"
         ? await toXlsx(rows, columns)
         : await toPdf(rows, columns, title);
-  download(blob, `${fileName}.${format}`);
+  downloadBlob(blob, `${fileName}.${format}`);
 }

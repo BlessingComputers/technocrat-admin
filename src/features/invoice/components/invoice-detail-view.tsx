@@ -19,6 +19,8 @@ import { InvoiceTimeline } from "./detail/invoice-timeline";
 import { InvoiceNotesCard } from "./detail/invoice-notes-card";
 import { InvoiceReviewPanel } from "./detail/invoice-review-panel";
 import { InvoiceDetailSkeleton } from "./invoice-skeletons";
+import { DownloadInvoiceButton } from "./download-invoice-button";
+import { invoicePdfData } from "../utils/invoice-pdf";
 import type {
   CustomerDecision,
   ProductAvailability,
@@ -79,17 +81,20 @@ export function InvoiceDetailView({ invoiceId }: InvoiceDetailViewProps) {
             Invoice Details
           </h1>
         </div>
-        {canRefund && (
-          <Button
-            type="button"
-            variant="destructive"
-            onClick={() => setRefundOpen(true)}
-            className="h-10 gap-2 rounded-lg px-5 font-medium"
-          >
-            <AppIcon icon="solar:dollar-minimalistic-linear" className="h-4 w-4" />
-            Process Refund
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <DownloadInvoiceButton getData={() => invoicePdfData(invoice)} />
+          {canRefund && (
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => setRefundOpen(true)}
+              className="h-10 gap-2 rounded-lg px-5 font-medium"
+            >
+              <AppIcon icon="solar:dollar-minimalistic-linear" className="h-4 w-4" />
+              Process Refund
+            </Button>
+          )}
+        </div>
       </div>
 
       <InvoiceSummaryCard invoice={invoice} />

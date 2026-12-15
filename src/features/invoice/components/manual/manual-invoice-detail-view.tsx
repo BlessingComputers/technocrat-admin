@@ -13,6 +13,8 @@ import {
   useManualInvoiceDetail,
 } from "../../api/invoice.queries";
 import { ManualInvoiceDetailSkeleton } from "./manual-invoice-detail-skeleton";
+import { DownloadInvoiceButton } from "../download-invoice-button";
+import { manualInvoicePdfData } from "../../utils/invoice-pdf";
 import { MetaLabel } from "@/components/shared/meta-label";
 import {
   customerName,
@@ -91,17 +93,20 @@ export function ManualInvoiceDetailView({
 
   return (
     <div className="space-y-6 pb-24">
-      <div className="space-y-1">
-        <Link
-          href="/invoices?tab=manual"
-          className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-primary-ink transition-colors"
-        >
-          <AppIcon icon="solar:arrow-left-linear" className="h-3 w-3" />
-          Back
-        </Link>
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-          Invoice Details
-        </h1>
+      <div className="flex items-end justify-between gap-4">
+        <div className="space-y-1">
+          <Link
+            href="/invoices?tab=manual"
+            className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-primary-ink transition-colors"
+          >
+            <AppIcon icon="solar:arrow-left-linear" className="h-3 w-3" />
+            Back
+          </Link>
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+            Invoice Details
+          </h1>
+        </div>
+        <DownloadInvoiceButton getData={() => manualInvoicePdfData(invoice)} />
       </div>
 
       {/* Summary header */}

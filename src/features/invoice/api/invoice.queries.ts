@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { toast } from "react-hot-toast";
 import { getErrorMessage } from "@/lib/api/error-message";
 import { invoiceService } from "./invoice.service";
@@ -27,7 +32,17 @@ export const invoiceKeys = {
     [...invoiceKeys.all, "manual", "list", params] as const,
   manualDetail: (id: string) =>
     [...invoiceKeys.all, "manual", "detail", id] as const,
+  paymentBankAccounts: () => [...invoiceKeys.all, "bank-accounts"] as const,
 };
+
+/** The accounts customers pay into, for the pro forma PDF (`fetchQuery`). */
+export function paymentBankAccountsQuery() {
+  return queryOptions({
+    queryKey: invoiceKeys.paymentBankAccounts(),
+    queryFn: () => invoiceService.getPaymentBankAccounts(),
+    staleTime: 1000 * 60 * 5,
+  });
+}
 
 // ── Reads ────────────────────────────────────────────────────────
 export function useInvoiceDashboard() {
