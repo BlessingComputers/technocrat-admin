@@ -35,6 +35,13 @@ function toDay(value: string | null): string | undefined {
   return Number.isNaN(new Date(`${value}T00:00:00`).getTime()) ? undefined : value;
 }
 
+/** `?parts=1` → true, `?parts=0` → false, anything else → no filter. */
+function toHasParts(value: string | null): boolean | undefined {
+  if (value === "1") return true;
+  if (value === "0") return false;
+  return undefined;
+}
+
 function toInt(value: string | null): number | undefined {
   if (value == null || value === "") return undefined;
   const n = Number(value);
@@ -64,6 +71,7 @@ function parseParams(sp: URLSearchParams): ProductsListParams {
     isFeatured: sp.get("featured") === "1" ? true : undefined,
     priceAge: toPriceAgeDays(toInt(sp.get("priceAge"))),
     fx: toFxFilter(sp.get("fx")),
+    hasParts: toHasParts(sp.get("parts")),
     createdFrom: toDay(sp.get("createdFrom")),
     createdTo: toDay(sp.get("createdTo")),
     sortKey: sp.get("sort") || DEFAULT_SORT_KEY,
@@ -85,6 +93,7 @@ function toQueryString(params: ProductsListParams): string {
   if (params.isFeatured) sp.set("featured", "1");
   if (params.priceAge) sp.set("priceAge", String(params.priceAge));
   if (params.fx) sp.set("fx", params.fx);
+  if (params.hasParts != null) sp.set("parts", params.hasParts ? "1" : "0");
   if (params.createdFrom) sp.set("createdFrom", params.createdFrom);
   if (params.createdTo) sp.set("createdTo", params.createdTo);
   if (params.sortKey && params.sortKey !== DEFAULT_SORT_KEY)

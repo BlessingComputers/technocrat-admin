@@ -77,6 +77,9 @@ function buildListParams(params?: ProductsListParams): QueryParams {
       : undefined,
     // Same Prisma-only rule; OpenSearch does not carry fxLinked (#299).
     fxLinked: fxLinkedParam(params?.fx),
+    // Counts ACTIVE linked parts only (ask 35). Takes the strings "true"/"false".
+    hasCompatibleParts:
+      params?.hasParts !== undefined ? String(params.hasParts) : undefined,
     createdFrom: params?.createdFrom
       ? new Date(`${params.createdFrom}T00:00:00`).toISOString()
       : undefined,
