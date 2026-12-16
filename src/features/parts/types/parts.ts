@@ -37,6 +37,49 @@ export type ProductPartLink = Schemas["ProductPartEmbed"];
 export type PartsByCategory = Schemas["PartsByCategory"];
 
 /**
+ * One product a part is attached to, from `GET /products/parts/:partId/products`
+ * (backend ask 71, issue #383). Written by hand from the ask: replace it with
+ * the generated schema when the route is in the spec.
+ */
+export interface PartProductLink {
+  linkId: string;
+  compatNote: string | null;
+  sortOrder: number;
+  linkedAt: string;
+  product: {
+    /** DB UUID: the link and unlink routes take this. */
+    id: string;
+    /** Human `PROD-…` id, for display. */
+    productId: string;
+    name: string;
+    slug: string;
+    isActive: boolean;
+    isHidden: boolean;
+    primaryImageUrl: string | null;
+    skus: string[];
+  };
+}
+
+/** A product row in the part page's product search (`/products/all`). */
+export interface AttachProductOption {
+  /** DB UUID. */
+  id: string;
+  productId: string;
+  name: string;
+  primaryImage: string | null;
+  isActive: boolean;
+  categoryName: string | null;
+}
+
+/** What one "attach this part to these products" run did, per product UUID. */
+export interface AttachPartResult {
+  attached: string[];
+  /** The product already had the part, so no link call was sent. */
+  skipped: string[];
+  failed: { productId: string; error: unknown }[];
+}
+
+/**
  * The part detail the edit form reads. `PartResponse` does not yet echo
  * `categoryId`, `brandId`, or `costPrice` (backend ask #1) — declared here as
  * optional so the form pre-fills them the moment the backend starts returning

@@ -26,6 +26,8 @@ import type {
   PartsByCategory,
   PartsListEnvelope,
   PartsListParams,
+  AttachProductOption,
+  PartProductLink,
   ReorderPartsDto,
   UpdatePartDto,
   UpdatePartLinkDto,
@@ -37,6 +39,7 @@ import {
   type PartCandidate,
   type PartMatch,
 } from "../utils/part-duplicates";
+import { isPartOnProduct, isRouteMissing } from "../utils/part-product-links";
 
 /**
  * Parts data access. The client unwraps the response envelope (ADR-0007), so
@@ -45,6 +48,20 @@ import {
  */
 
 const { parts, productParts } = API_ENDPOINTS.products;
+const productsList = API_ENDPOINTS.products.list;
+
+/** Rows the part page's product search shows. */
+const ATTACH_SEARCH_LIMIT = 10;
+
+/** The `/products/all` row fields the product search reads. */
+interface ProductSearchRow {
+  id: string;
+  productId: string;
+  name: string;
+  primaryImage: string | null;
+  isActive: boolean;
+  category?: { name: string } | null;
+}
 
 type QueryParams = Record<string, string | number | boolean | undefined>;
 
@@ -250,6 +267,58 @@ export const partsService = {
   /** `partId` is the part's DB id (UUID), not the human `PRT-…` id. */
   unlinkPart: (productId: string, partId: string) =>
     api.delete<void>(productParts.link(productId, partId)),
+
+  // ── One part, many products (the part details page) ────────────────
+
+  /**
+   * The products a part is attached to. `null` while the backend has no such
+   * route (ask 71, #383): the page then says the list is coming. Any other
+   * error is thrown.
+   */
+  getPartProducts: async (partUuid: string): Promise<PartProductLink[] | null> => {
+    try {
+      return await api.get<PartProductLink[]>(parts.products(partUuid));
+    } catch (err) {
+      if (isRouteMissing(err)) return null;
+      throw err;
+    }
+  },
+
+  /** Products whose name or ID matches `q`, for the part page's product search. */
+  searchProductsToAttach: async (q: string): Promise<AttachProductOption[]> => {
+    const res = await api.get<{ data: ProductSearchRow[] }>(productsList, {
+      params: { q, page: 1, limit: ATTACH_SEARCH_LIMIT },
+      raw: true,
+    });
+    return (res.data ?? []).map((p) => ({
+      id: p.id,
+      productId: p.productId,
+      name: p.name,
+      primaryImage: p.primaryImage ?? null,
+      isActive: p.isActive,
+      categoryName: p.category?.name ?? null,
+    }));
+  },
+
+  /**
+   * Attach one part to one product with the single link route, which earns
+   * the uploader credit on both backends. With `checkFirst`, read the
+   * product's parts and skip it when it has the part already: a re-link
+   * resets the link's note and order. The part page checks first until it
+   * can read the part's own product list (ask 71).
+   */
+  attachPartToProduct: async (
+    productId: string,
+    partUuid: string,
+    checkFirst: boolean,
+  ): Promise<"attached" | "skipped"> => {
+    if (checkFirst) {
+      const groups = await api.get<PartsByCategory>(productParts.list(productId));
+      if (isPartOnProduct(groups, partUuid)) return "skipped";
+    }
+    await api.post(productParts.list(productId), { partId: partUuid, sortOrder: 0 });
+    return "attached";
+  },
 
   /**
    * Existing parts that look like each new part, before a create. Searches the

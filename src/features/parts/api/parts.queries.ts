@@ -9,6 +9,7 @@ import { refreshCatalogEditViews } from "@/lib/utils/catalog-edit-refresh";
 import { BULK_PRICE_CONCURRENCY, runLimited } from "@/lib/utils/bulk-price";
 import { partsService } from "./parts.service";
 import type { PartCandidate } from "../utils/part-duplicates";
+import type { AttachPartResult } from "../types/parts";
 import { partTaxonomyService } from "./taxonomy.service";
 import type {
   BulkCreatePartsDto,
@@ -37,6 +38,11 @@ export const partKeys = {
   brands: ["part-brands"] as const,
   productParts: (productId: string) =>
     ["product-parts", productId] as const,
+  /** The products one part is attached to. Keyed by the part's DB UUID. */
+  partProducts: (partUuid: string) =>
+    [...partKeys.all, "products-of-part", partUuid] as const,
+  attachSearch: (q: string) =>
+    [...partKeys.all, "attach-product-search", q] as const,
   bulkBatch: (batchId: string) =>
     [...partKeys.all, "bulk-batch", batchId] as const,
 };
@@ -294,6 +300,9 @@ export function useLinkPart() {
       queryClient.invalidateQueries({
         queryKey: partKeys.productParts(variables.productId),
       });
+      queryClient.invalidateQueries({
+        queryKey: partKeys.partProducts(variables.data.partId),
+      });
     },
   });
 }
@@ -311,6 +320,70 @@ export function useBulkLinkParts() {
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
         queryKey: partKeys.productParts(variables.productId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: [...partKeys.all, "products-of-part"],
+      });
+    },
+  });
+}
+
+// ── One part, many products (the part details page) ────────────────
+
+/** The products a part is attached to; `null` until backend ask 71 lands. */
+export function usePartProducts(partUuid?: string) {
+  return useQuery({
+    queryKey: partKeys.partProducts(partUuid || ""),
+    queryFn: () => partsService.getPartProducts(partUuid!),
+    enabled: !!partUuid,
+  });
+}
+
+/** Product search for the part page. Pass a debounced, trimmed query. */
+export function useAttachProductSearch(q: string) {
+  return useQuery({
+    queryKey: partKeys.attachSearch(q),
+    queryFn: () => partsService.searchProductsToAttach(q),
+    enabled: q.length >= 2,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * Attach one part to several products: one single-link call per product, a
+ * few at a time for the backend's per-IP cap. Never rejects: the result says
+ * which products were attached, skipped or failed.
+ */
+export function useAttachPartToProducts() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      partUuid,
+      productIds,
+      checkFirst,
+    }: {
+      partUuid: string;
+      productIds: string[];
+      checkFirst: boolean;
+    }): Promise<AttachPartResult> => {
+      const settled = await runLimited(productIds, BULK_PRICE_CONCURRENCY, (id) =>
+        partsService.attachPartToProduct(id, partUuid, checkFirst),
+      );
+      const result: AttachPartResult = { attached: [], skipped: [], failed: [] };
+      settled.forEach((r, i) => {
+        const productId = productIds[i];
+        if (r.status === "rejected") result.failed.push({ productId, error: r.reason });
+        else if (r.value === "skipped") result.skipped.push(productId);
+        else result.attached.push(productId);
+      });
+      return result;
+    },
+    onSuccess: (result, variables) => {
+      for (const id of result.attached) {
+        queryClient.invalidateQueries({ queryKey: partKeys.productParts(id) });
+      }
+      queryClient.invalidateQueries({
+        queryKey: partKeys.partProducts(variables.partUuid),
       });
     },
   });
@@ -370,6 +443,9 @@ export function useUnlinkPart() {
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
         queryKey: partKeys.productParts(variables.productId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: partKeys.partProducts(variables.partId),
       });
     },
   });
