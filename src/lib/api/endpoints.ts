@@ -87,6 +87,10 @@ export const API_ENDPOINTS = {
       detail: (partId: string) => endpoint(`/v1/products/parts/${partId}`),
       permanent: (partId: string) =>
         endpoint(`/v1/products/parts/${partId}/permanent`),
+      // The products one part is attached to (staff). Backend ask 71 (#383):
+      // until it lands, the backend answers 404 "Route not found".
+      products: (partId: string) =>
+        endpoint(`/v1/products/parts/${partId}/products`),
       images: (partId: string) =>
         endpoint(`/v1/products/parts/${partId}/images`),
       image: (partId: string, imageId: string) =>

@@ -15,6 +15,7 @@ import { usePart } from "../api/parts.queries";
 import type { Part } from "../types/parts";
 import { PartsStockBadge } from "./parts-stock-badge";
 import { PartDetailSkeleton } from "./parts-skeletons";
+import { PartProductsSection } from "./part-products-section";
 import { MetaLabel } from "@/components/shared/meta-label";
 
 interface PartDetailViewProps {
@@ -137,6 +138,8 @@ export function PartDetailView({ partId }: PartDetailViewProps) {
               </div>
             )}
           </Card>
+
+          <PartProductsSection part={part} />
 
           <Card className="p-6">
             <h3 className="mb-4 text-base font-semibold text-foreground">

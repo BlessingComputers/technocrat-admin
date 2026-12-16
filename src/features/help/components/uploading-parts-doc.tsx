@@ -113,10 +113,31 @@ export function UploadingPartsDoc() {
             },
           ]}
         />
+        <p>
+          When one part fits many products, start from the part instead.
+        </p>
+        <Path items={["Products", "Parts", "Open a part", "Attached to products"]} />
+        <Steps
+          steps={[
+            {
+              title: "Search for the products",
+              body: "In the Attached to products card, type part of a product's name. Tick every product the part fits. Products that already have the part are shown as greyed-out.",
+            },
+            {
+              title: 'Click "Attach to N products"',
+              body: "The part is attached to each ticked product. If a product already had the part, the admin leaves it as it was and tells you.",
+            },
+            {
+              title: "Detach a wrong one",
+              body: "Each product in the card has a Detach button. The part itself is not deleted.",
+            },
+          ]}
+        />
         <Callout tone="tip" title="Attaching counts as an update">
           Each part you attach earns one update toward your target and your
           rewards. One part can fit many laptops and desktops: attach it to each
-          of them. Never upload the same part again.
+          of them. Never upload the same part again. One part attached to many
+          products on the same day counts as one update for that part.
         </Callout>
         <Callout tone="note" title="The admin warns you about copies">
           When you save a new part, or upload a list, the admin looks for parts
