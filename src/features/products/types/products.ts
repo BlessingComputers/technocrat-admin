@@ -264,6 +264,11 @@ export interface ProductsListParams {
   priceAge?: PriceAgeDays;
   /** Dollar pricing link state (`?fx=`). */
   fx?: FxFilter;
+  /**
+   * Compatible parts (`?parts=1` / `?parts=0`): true keeps products with at
+   * least one active linked part, false keeps products with none.
+   */
+  hasParts?: boolean;
   /** Created on or after this day, `YYYY-MM-DD` (local). */
   createdFrom?: string;
   /** Created on or before this day, `YYYY-MM-DD` (local). */

@@ -60,6 +60,8 @@ export function ProductsFilterBar({
   const category = params.category ?? "all";
   const brand = params.brand ?? "all";
   const stock = params.stock ?? "all";
+  const parts =
+    params.hasParts === true ? "yes" : params.hasParts === false ? "no" : "all";
   // A product page links here with a subcategory's slug, which the top-level
   // list doesn't hold. Resolve it against the tree so the chip and the select
   // show its name rather than a raw slug or a blank trigger.
@@ -123,6 +125,12 @@ export function ProductsFilterBar({
       key: "fx",
       label: `Dollar pricing: ${FX_FILTER_LABELS[params.fx]}`,
       clear: { fx: undefined },
+    });
+  if (params.hasParts != null)
+    chips.push({
+      key: "parts",
+      label: params.hasParts ? "Has parts" : "No parts",
+      clear: { hasParts: undefined },
     });
   if (params.createdFrom || params.createdTo)
     chips.push({
@@ -224,6 +232,26 @@ export function ProductsFilterBar({
               <SelectItem value="ok">In Stock</SelectItem>
               <SelectItem value="low">Low Stock</SelectItem>
               <SelectItem value="out">Out of Stock</SelectItem>
+            </SelectContent>
+          </Select>
+
+          {/* Same filter the storefronts offer; "No parts" helps staff find
+              products that still need parts linked. */}
+          <Select
+            value={parts}
+            onValueChange={(v) =>
+              onChange({
+                hasParts: v === "yes" ? true : v === "no" ? false : undefined,
+              })
+            }
+          >
+            <SelectTrigger className="w-full sm:w-[140px]">
+              <SelectValue placeholder="Parts" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Parts</SelectItem>
+              <SelectItem value="yes">Has Parts</SelectItem>
+              <SelectItem value="no">No Parts</SelectItem>
             </SelectContent>
           </Select>
 
