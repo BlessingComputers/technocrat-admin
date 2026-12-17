@@ -159,6 +159,11 @@ export function ManualInvoiceDetailView({
             <InlineDetail label="Payment method">
               {invoice.paymentMethod ?? (isUnpaid ? "Not paid yet" : "—")}
             </InlineDetail>
+            {invoice.paymentReference && (
+              <InlineDetail label="Reference">
+                {invoice.paymentReference}
+              </InlineDetail>
+            )}
             {invoice.paidAt && !isUnpaid && (
               <InlineDetail label="Paid on">
                 {formatInvoiceDate(invoice.paidAt)}

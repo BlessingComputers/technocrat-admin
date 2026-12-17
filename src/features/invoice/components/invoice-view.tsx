@@ -29,6 +29,9 @@ import type {
 
 const LIMIT = 20;
 
+/** Empty list while a search or status filter is on. */
+const FILTERED_EMPTY = "No invoices match your search or filter";
+
 /** Map the `?tab=` URL param to a tab value (defaults to All). */
 function parseTab(value: string | null): InvoiceTabValue {
   switch (value?.toLowerCase()) {
@@ -152,12 +155,14 @@ export function InvoiceView() {
           <ManualInvoiceTable
             invoices={manualInvoices}
             isLoading={manualLoading}
+            emptyMessage={hasFilters ? FILTERED_EMPTY : undefined}
           />
         ) : (
           <InvoiceTable
             invoices={invoices}
             isLoading={isLoading}
             showRepresentative={tab === "OUTSOURCED"}
+            emptyMessage={hasFilters ? FILTERED_EMPTY : undefined}
           />
         )}
 

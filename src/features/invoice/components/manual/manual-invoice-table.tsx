@@ -14,6 +14,8 @@ import type { ManualInvoiceListItem } from "../../types/invoice";
 interface ManualInvoiceTableProps {
   invoices: ManualInvoiceListItem[];
   isLoading: boolean;
+  /** Shown when the list is empty. Defaults to "No manual invoices yet". */
+  emptyMessage?: string;
 }
 
 const HEADERS = [
@@ -29,12 +31,13 @@ const HEADERS = [
 export function ManualInvoiceTable({
   invoices,
   isLoading,
+  emptyMessage = "No manual invoices yet",
 }: ManualInvoiceTableProps) {
   const router = useRouter();
 
   if (isLoading) return <InvoiceTableSkeleton />;
   if (invoices.length === 0) {
-    return <InvoiceEmptyState message="No manual invoices yet" />;
+    return <InvoiceEmptyState message={emptyMessage} />;
   }
 
   return (
