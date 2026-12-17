@@ -30,6 +30,8 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   APPLYING: { label: "Applying", tone: "info" },
   APPLIED: { label: "Applied", tone: "success" },
   INITIALIZED: { label: "Set up", tone: "success" },
+  // An emergency rate on a selection (PR #384). The shop rate did not move.
+  APPLIED_SCOPED: { label: "Applied to selection", tone: "success" },
   SKIPPED: { label: "Skipped", tone: "muted" },
   HELD: { label: "Held", tone: "warning" },
   REJECTED: { label: "Rejected", tone: "muted" },

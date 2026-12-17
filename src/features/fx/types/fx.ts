@@ -48,6 +48,7 @@ export type FxLogStatus =
   | "APPROVED"
   | "APPLYING"
   | "APPLIED"
+  | "APPLIED_SCOPED"
   | "INITIALIZED"
   | "SKIPPED"
   | "HELD"

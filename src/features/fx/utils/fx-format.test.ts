@@ -55,6 +55,10 @@ describe("fx-format", () => {
     );
   });
 
+  it("labels an emergency rate on a selection", () => {
+    expect(statusMeta("APPLIED_SCOPED")).toEqual({ label: "Applied to selection", tone: "success" });
+  });
+
   it("shows the error on a failed row and the reason elsewhere", () => {
     expect(logDetail(log({ status: "FAILED", errorMessage: "timeout" }))).toBe("timeout");
     expect(logDetail(log({ status: "SKIPPED", summary: { reason: "moved 0.2%" } }))).toBe(
