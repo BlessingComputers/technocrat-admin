@@ -277,7 +277,10 @@ export const partsService = {
    */
   getPartProducts: async (partUuid: string): Promise<PartProductLink[] | null> => {
     try {
-      return await api.get<PartProductLink[]>(parts.products(partUuid));
+      // A 404 is the expected answer until #383 ships; don't log it.
+      return await api.get<PartProductLink[]>(parts.products(partUuid), {
+        quietStatuses: [404],
+      });
     } catch (err) {
       if (isRouteMissing(err)) return null;
       throw err;
