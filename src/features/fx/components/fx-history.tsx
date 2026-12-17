@@ -8,7 +8,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DataPagination } from "@/components/shared/data-pagination";
 
 import { useFxHistory } from "../api/fx.queries";
-import { formatChange, formatRate, logDetail, statusMeta } from "../utils/fx-format";
+import {
+  formatChange,
+  formatRate,
+  logCountLabel,
+  logDetail,
+  statusMeta,
+} from "../utils/fx-format";
 
 const LIMIT = 20;
 
@@ -50,6 +56,7 @@ export function FxHistory() {
             {logs.map((log) => {
               const status = statusMeta(log.status);
               const detail = logDetail(log);
+              const count = logCountLabel(log);
               return (
                 <li key={log.id} className="space-y-1 px-4 py-3">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -60,11 +67,7 @@ export function FxHistory() {
                     <span className="text-xs tabular-nums text-muted-foreground">
                       {formatChange(log.rateChangePercent)}
                     </span>
-                    {log.variantsUpdated > 0 && (
-                      <span className="text-xs text-muted-foreground">
-                        {log.variantsUpdated.toLocaleString("en-GB")} prices changed
-                      </span>
-                    )}
+                    {count && <span className="text-xs text-muted-foreground">{count}</span>}
                     <time
                       dateTime={log.triggeredAt}
                       className="ml-auto text-xs tabular-nums text-muted-foreground"

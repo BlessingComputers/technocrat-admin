@@ -6,6 +6,7 @@ import {
   flattenCategories,
   formatChange,
   formatRate,
+  logCountLabel,
   logDetail,
   scopeLabel,
   statusMeta,
@@ -66,6 +67,18 @@ describe("fx-format", () => {
     );
     expect(logDetail(log({}))).toBeNull();
     expect(statusMeta("NEW_THING")).toEqual({ label: "NEW_THING", tone: "muted" });
+  });
+
+  it("says a set-up run changed no price, and counts in the singular", () => {
+    expect(logCountLabel({ status: "INITIALIZED", variantsUpdated: 1 })).toBe(
+      "1 dollar price set, no price changed",
+    );
+    expect(logCountLabel({ status: "INITIALIZED", variantsUpdated: 1200 })).toBe(
+      "1,200 dollar prices set, no price changed",
+    );
+    expect(logCountLabel({ status: "APPLIED", variantsUpdated: 1 })).toBe("1 price changed");
+    expect(logCountLabel({ status: "APPLIED_SCOPED", variantsUpdated: 3 })).toBe("3 prices changed");
+    expect(logCountLabel({ status: "SKIPPED", variantsUpdated: 0 })).toBeNull();
   });
 
   it("names a standing link's scope, deleted names included", () => {
