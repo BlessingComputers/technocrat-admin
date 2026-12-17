@@ -42,6 +42,8 @@ export const createManualInvoiceSchema = z
       lastName: z.string().min(1, "Customer last name is required").max(100),
       email: z.string().email("Enter a valid email").max(255).optional(),
       phone: z.string().max(20).optional(),
+      /** The buying company (ask 70). Kept in `customerSnapshot.companyName`. */
+      companyName: z.string().max(200, "Company name is too long").optional(),
       address: addressSchema.optional(),
     }),
     customerId: z.string().uuid().optional(),
@@ -118,10 +120,7 @@ export interface ManualLineItemDraft {
 export interface ManualInvoiceFormState {
   firstName: string;
   lastName: string;
-  /**
-   * Prints on the pro forma only. The backend's manual-invoice customer has no
-   * company field yet (backend ask 70), so the payload leaves it out.
-   */
+  /** The buying company. Prints above the contact person (ask 70). */
   companyName: string;
   email: string;
   phone: string;
@@ -190,6 +189,9 @@ export function buildManualInvoicePayload(
       lastName: form.lastName.trim(),
       ...(form.email.trim() ? { email: form.email.trim() } : {}),
       ...(form.phone.trim() ? { phone: form.phone.trim() } : {}),
+      ...(form.companyName.trim()
+        ? { companyName: form.companyName.trim() }
+        : {}),
       ...(hasAddress
         ? {
             address: {

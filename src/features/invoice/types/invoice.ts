@@ -212,6 +212,8 @@ export interface ManualInvoiceCustomer {
   lastName: string;
   email?: string;
   phone?: string;
+  /** The buying company (ask 70). Null when not given; absent before 2026-12-15. */
+  companyName?: string | null;
   address?: InvoiceAddress | null;
 }
 
@@ -241,6 +243,8 @@ export interface ManualInvoiceListItem {
   manualInvoiceId: string;
   invoiceNumber: string;
   customerName?: string;
+  /** The buying company (ask 70), or null. */
+  companyName?: string | null;
   status: ManualInvoiceStatus | string;
   currency?: string;
   totalAmount: number;

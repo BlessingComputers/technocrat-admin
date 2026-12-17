@@ -57,7 +57,7 @@ export interface InvoicePdfData {
   orderRef?: string;
   currency: string;
   customer: {
-    /** Pro forma only, for now: the manual-invoice API has no company field. */
+    /** The buying company, printed first. Manual invoices and pro formas only. */
     company?: string;
     name: string;
     phone?: string;
@@ -155,6 +155,7 @@ export function manualInvoicePdfData(invoice: ManualInvoice): InvoicePdfData {
     orderRef: shortRef(invoice.orderNumber, invoice.orderId),
     currency: invoice.currency || "NGN",
     customer: {
+      company: customer?.companyName || invoice.companyName || undefined,
       name: fullName(customer) || invoice.customerName || "Customer",
       phone: customer?.phone ?? invoice.customerPhone ?? undefined,
       email: customer?.email ?? invoice.customerEmail ?? undefined,

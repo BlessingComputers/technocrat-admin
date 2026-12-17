@@ -48,6 +48,10 @@ function detailCustomerName(invoice: ManualInvoice): string {
   return invoice.customerName || customerName(c);
 }
 
+function detailCompanyName(invoice: ManualInvoice): string | undefined {
+  return detailCustomer(invoice)?.companyName || invoice.companyName || undefined;
+}
+
 function detailCustomerEmail(invoice: ManualInvoice): string | undefined {
   return detailCustomer(invoice)?.email ?? invoice.customerEmail ?? undefined;
 }
@@ -197,6 +201,15 @@ export function ManualInvoiceDetailView({
             Customer Information
           </h3>
           <div className="space-y-2 text-sm text-muted-foreground">
+            {detailCompanyName(invoice) && (
+              <p className="flex items-center gap-2 font-semibold text-foreground">
+                <AppIcon
+                  icon="solar:buildings-3-linear"
+                  className="h-4 w-4 shrink-0"
+                />
+                {detailCompanyName(invoice)}
+              </p>
+            )}
             <p className="flex items-center gap-2 font-semibold text-foreground">
               <AppIcon icon="solar:user-linear" className="h-4 w-4 shrink-0" />
               {detailCustomerName(invoice)}

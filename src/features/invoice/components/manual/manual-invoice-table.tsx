@@ -71,6 +71,11 @@ export function ManualInvoiceTable({
                 </td>
                 <td className="px-6 py-4 text-sm text-foreground">
                   {inv.customerName || "—"}
+                  {inv.companyName && (
+                    <span className="block text-xs text-muted-foreground">
+                      {inv.companyName}
+                    </span>
+                  )}
                 </td>
                 <td className="px-6 py-4">
                   <span className="inline-flex items-center justify-center rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary-ink">

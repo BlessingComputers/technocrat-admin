@@ -7,7 +7,7 @@ import {
   markManualInvoicePaidSchema,
   type ManualInvoiceFormState,
 } from "../schemas/manual-invoice";
-import { manualStatusLabel } from "./invoice-pdf";
+import { manualInvoicePdfData, manualStatusLabel } from "./invoice-pdf";
 import {
   manualInvoiceStatusMeta,
   markPaidErrorMessage,
@@ -48,6 +48,54 @@ describe("buildManualInvoicePayload: payment status (ask 69)", () => {
     const parsed = createManualInvoiceSchema.safeParse(payload);
     expect(parsed.success).toBe(false);
     expect(parsed.error?.issues[0]?.message).toBe("Payment method is required");
+  });
+});
+
+describe("company name (ask 70)", () => {
+  it("sends the trimmed company and leaves out a blank one", () => {
+    const withCompany = buildManualInvoicePayload(form({ companyName: "  Acme Ltd " }));
+    expect(withCompany.customer.companyName).toBe("Acme Ltd");
+    expect(createManualInvoiceSchema.safeParse(withCompany).data?.customer.companyName).toBe(
+      "Acme Ltd",
+    );
+    const blank = buildManualInvoicePayload(form({ companyName: "  " }));
+    expect(blank.customer).not.toHaveProperty("companyName");
+  });
+
+  it("refuses a company name over 200 characters", () => {
+    const payload = buildManualInvoicePayload(form({ companyName: "A".repeat(201) }));
+    expect(createManualInvoiceSchema.safeParse(payload).success).toBe(false);
+  });
+
+  it("prints the company on the PDF from the snapshot, then the list field", () => {
+    const base = {
+      manualInvoiceId: "MINV-1",
+      invoiceNumber: "MINV-2026-000001",
+      status: "PAID",
+      totalAmount: 100,
+      subtotalAmount: 100,
+      taxRate: 0,
+      taxAmount: 0,
+      shippingCost: 0,
+      lineItems: [],
+      createdAt: "2026-12-17T10:00:00.000Z",
+    };
+    expect(
+      manualInvoicePdfData({
+        ...base,
+        customerSnapshot: { firstName: "Ada", lastName: "Obi", companyName: "Acme Ltd" },
+      }).customer.company,
+    ).toBe("Acme Ltd");
+    expect(
+      manualInvoicePdfData({ ...base, customerName: "Ada Obi", companyName: "Beta Plc" }).customer
+        .company,
+    ).toBe("Beta Plc");
+    expect(
+      manualInvoicePdfData({
+        ...base,
+        customerSnapshot: { firstName: "Ada", lastName: "Obi", companyName: null },
+      }).customer.company,
+    ).toBeUndefined();
   });
 });
 
