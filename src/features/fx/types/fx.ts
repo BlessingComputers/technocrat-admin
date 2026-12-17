@@ -109,3 +109,98 @@ export interface FxCoverage {
   products: FxCoverageCount;
   parts: FxCoverageCount;
 }
+
+// ── Rate and controls ────────────────────────────────────────────────────────
+// `GET /pricing/fx` and the super-admin actions. Shapes from the backend's
+// `fx.service.ts` on `main` (Blessing b29fd24, Technocrat 36b2552: the same).
+
+/** A Prisma Decimal: a string on the wire, a number in tests. */
+export type FxDecimal = number | string;
+
+export type FxRounding = "NONE" | "NEAREST_TEN" | "NEAREST_HUNDRED" | "NEAREST_THOUSAND";
+
+/** The one `fx_settings` row. */
+export interface FxSettings {
+  autoUpdateEnabled: boolean;
+  /** When false, a falling rate never lowers prices. */
+  allowDecrease: boolean;
+  /** Added on top of the official rate: 5 = official + 5%. */
+  gapPercent: FxDecimal;
+  minChangePercent: FxDecimal;
+  approvalThresholdPercent: FxDecimal;
+  maxSourceGapPercent: FxDecimal;
+  roundingStrategy: FxRounding;
+  /** The pricing rate prices follow now (official + gap). Null until set up. */
+  appliedRate: FxDecimal | null;
+  /** Null after a rollback (backend bug, see issue #387). */
+  appliedOfficialRate: FxDecimal | null;
+  appliedAt: string | null;
+  lastFetchedAt: string | null;
+  lastFetchError: string | null;
+  updatedAt: string;
+}
+
+/** `PATCH /pricing/fx/settings` body: only the fields that change. */
+export type FxSettingsInput = Partial<{
+  autoUpdateEnabled: boolean;
+  allowDecrease: boolean;
+  gapPercent: number;
+  minChangePercent: number;
+  approvalThresholdPercent: number;
+  maxSourceGapPercent: number;
+  roundingStrategy: FxRounding;
+}>;
+
+/** One fetched rate. One check saves one row per source, same `fetchedAt`. */
+export interface FxRateRow {
+  id: string;
+  rateUsdNgn: FxDecimal;
+  /** `miden`, `openexchangerates`, `exchangerate-api`, or `manual`. */
+  source: string;
+  fetchedAt: string;
+}
+
+/** `GET /pricing/fx`. */
+export interface FxStatus {
+  settings: FxSettings;
+  /** Cron patterns. `extraPattern` is a fourth daily check, or null. */
+  schedule: { pattern: string; tz: string; extraPattern: string | null };
+  sources: {
+    openExchangeRates: boolean;
+    exchangeRateApi: boolean;
+    /** FX_RATE_SOURCE=miden: prices follow Miden's sell rate. */
+    miden: boolean;
+    midenMaxGapPercent: number;
+  };
+  /** The newest 4 rows, newest first. */
+  latestRates: FxRateRow[];
+  pendingApproval: FxLog | null;
+  /** The newest APPLIED or INITIALIZED run. */
+  lastApplied: FxLog | null;
+}
+
+/** One of the biggest price moves in a preview. */
+export interface FxMover {
+  id: string;
+  name: string;
+  sku: string;
+  oldPrice: number;
+  newPrice: number;
+  changePercent: number;
+}
+
+/** `POST /pricing/fx/preview`. Writes nothing. */
+export interface FxPreview {
+  officialRate: number;
+  gapPercent: number;
+  /** The pricing rate: official + gap. */
+  rate: number;
+  appliedRate: number | null;
+  changePercent: number | null;
+  /** What a scheduled check would do with this rate. */
+  scheduledAction: "INITIALIZE" | "SKIP" | "HOLD_FOR_APPROVAL" | "APPLY" | (string & {});
+  /** No rate yet: items get their dollar prices and no price moves. */
+  firstSetUp: boolean;
+  products: { linked: number; unlinked: number; variantsChanged: number; topMovers: FxMover[] };
+  parts: { linked: number; unlinked: number; partsChanged: number; topMovers: FxMover[] };
+}

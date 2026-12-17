@@ -4,19 +4,24 @@ import { Card } from "@/components/ui/card";
 import { AppIcon } from "@/components/shared/app-icon";
 import { usePermissions } from "@/lib/auth/use-permissions";
 
+import { FxPendingApproval } from "./fx-approval";
 import { FxCoverageCard } from "./fx-coverage-card";
 import { FxHistory } from "./fx-history";
 import { FxLinkForm } from "./fx-link-form";
+import { FxRateCard } from "./fx-rate-card";
+import { FxSetRate } from "./fx-set-rate";
+import { FxSettingsCard } from "./fx-settings-form";
 import { FxStandingLinks } from "./fx-standing-links";
 
 /**
- * `/pricing/fx`: which items follow the dollar (ask 45). Reads need
- * `products:read`; the link tool and standing-link delete are SUPER_ADMIN
- * only, so they are hidden from everyone else. The backend's 403 is the real
+ * `/pricing/fx`: the rate prices follow and which items follow it (ask 45).
+ * Reads need `products:read`. Everything that changes a rate, a setting or a
+ * link is SUPER_ADMIN only, so those controls are hidden from everyone else;
+ * other staff see the settings read-only. The backend's 403 is the real
  * boundary; this only decides what to show.
  *
- * Not here yet: FX settings, preview, approve/reject, manual rate and
- * rollback. The backend has them; this screen covers visibility first.
+ * Not here yet: the emergency tools (`live-rate`, `apply-scoped`, backend
+ * PR #384) and the Miden compare (`miden-rate`).
  */
 export function FxWorkspaceView() {
   const { can, isSuperAdmin } = usePermissions();
@@ -42,6 +47,12 @@ export function FxWorkspaceView() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
+      <FxPendingApproval canAct={isSuperAdmin} />
+      <div className={isSuperAdmin ? "grid items-start gap-6 lg:grid-cols-2" : undefined}>
+        <FxRateCard canAct={isSuperAdmin} />
+        {isSuperAdmin && <FxSetRate />}
+      </div>
+      <FxSettingsCard canEdit={isSuperAdmin} />
       <FxCoverageCard />
       {isSuperAdmin ? (
         <FxLinkForm />
@@ -51,7 +62,7 @@ export function FxWorkspaceView() {
         </p>
       )}
       <FxStandingLinks canDelete={isSuperAdmin} />
-      <FxHistory />
+      <FxHistory canAct={isSuperAdmin} />
     </div>
   );
 }

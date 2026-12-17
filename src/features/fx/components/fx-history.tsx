@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DataPagination } from "@/components/shared/data-pagination";
 
 import { useFxHistory } from "../api/fx.queries";
+import { FxDecideButtons } from "./fx-approval";
 import {
   formatChange,
   formatRate,
@@ -23,7 +24,7 @@ const LIMIT = 20;
  * rows are scheduled checks while auto-update is off: nothing was repriced,
  * and the row says what the rules would have done.
  */
-export function FxHistory() {
+export function FxHistory({ canAct = false }: { canAct?: boolean }) {
   const [page, setPage] = useState(1);
   const { data, isLoading, isError } = useFxHistory(page);
   const logs = data?.data ?? [];
@@ -81,6 +82,11 @@ export function FxHistory() {
                     </time>
                   </div>
                   {detail && <p className="text-xs text-muted-foreground">{detail}</p>}
+                  {canAct && log.status === "PENDING_APPROVAL" && (
+                    <div className="pt-1">
+                      <FxDecideButtons log={log} size="xs" />
+                    </div>
+                  )}
                 </li>
               );
             })}

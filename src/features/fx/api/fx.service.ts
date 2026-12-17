@@ -2,6 +2,11 @@ import { api } from "@/lib/api/client";
 import { API_ENDPOINTS } from "@/lib/api/endpoints";
 import type {
   FxCategoryNode,
+  FxLog,
+  FxPreview,
+  FxSettings,
+  FxSettingsInput,
+  FxStatus,
   FxTaxonomyOption,
   FxCoverage,
   FxHistoryPage,
@@ -41,6 +46,30 @@ async function countParts(fxLinked?: "true"): Promise<number> {
 }
 
 export const fxService = {
+  /** Settings, applied rate, newest fetched rates, waiting run. `products:read`. */
+  getStatus: () => api.get<FxStatus>(fx.status),
+
+  /** What an official rate would do. Writes nothing. `products:read`. */
+  preview: (officialRate: number) => api.post<FxPreview>(fx.preview, { officialRate }),
+
+  /** SUPER_ADMIN. Send only the fields that change. */
+  updateSettings: (input: FxSettingsInput) => api.patch<FxSettings>(fx.settings, input),
+
+  /** SUPER_ADMIN. Queues a rate check (202). The result shows in the history. */
+  checkNow: () => api.post<{ queued: true }>(fx.check),
+
+  /** SUPER_ADMIN. Sets the official rate by hand; the gap is added. Queued (202). */
+  applyRate: (officialRate: number) => api.post<FxLog>(fx.apply, { officialRate }),
+
+  /** SUPER_ADMIN. Back to the rate before the last applied change. Queued (202). */
+  rollback: () => api.post<FxLog>(fx.rollback),
+
+  /** SUPER_ADMIN. A run waiting for approval goes ahead. Queued (202). */
+  approve: (logId: string) => api.post<FxLog>(fx.approve(logId)),
+
+  /** SUPER_ADMIN. A run waiting for approval is dropped. */
+  reject: (logId: string) => api.post<FxLog>(fx.reject(logId)),
+
   /** Active products and parts, all vs linked. Four one-row list calls. */
   getCoverage: async (): Promise<FxCoverage> => {
     const [productsTotal, productsLinked, partsTotal, partsLinked] =
