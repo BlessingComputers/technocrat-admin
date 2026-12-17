@@ -9,6 +9,8 @@ import type {
   FxSettingsInput,
   FxStatus,
 } from "../types/fx";
+import { ApiError } from "@/lib/api/error";
+
 import { toNum } from "./fx-format";
 
 // Pure helpers for the rate and controls part of `/pricing/fx`.
@@ -36,6 +38,25 @@ const BUSY: ReadonlySet<FxLogStatus> = new Set(["QUEUED", "APPROVED", "APPLYING"
 
 export function isBusyStatus(status: FxLogStatus): boolean {
   return BUSY.has(status);
+}
+
+/**
+ * Approve and reject answer 400 when the run no longer waits for approval:
+ * another tab decided first, or a newer check replaced it. The backend names
+ * the status in its message ("... (this one is REJECTED)"). Null for any
+ * other error, so the caller shows the usual text.
+ */
+export function decideErrorMessage(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 400) return null;
+  const data = error.data as { message?: unknown } | null;
+  const text = typeof data?.message === "string" ? data.message : error.message;
+  const status = /this one is ([A-Z_]+)/.exec(text)?.[1];
+  if (status === "REJECTED") return "This change was already rejected.";
+  if (status === "SUPERSEDED") return "A newer rate check replaced this change.";
+  if (status && ["APPROVED", "APPLYING", "APPLIED"].includes(status)) {
+    return "This change was already approved.";
+  }
+  return "Someone already decided on this change.";
 }
 
 /**

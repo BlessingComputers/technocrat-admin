@@ -11,6 +11,7 @@ import { getErrorMessage } from "@/lib/api/error-message";
 
 import { useFxDecideLog, useFxStatus } from "../api/fx.queries";
 import type { FxLog } from "../types/fx";
+import { decideErrorMessage } from "../utils/fx-controls";
 import { formatChange, formatRate, toNum } from "../utils/fx-format";
 
 /**
@@ -37,7 +38,9 @@ export function FxDecideButtons({ log, size = "sm" }: { log: FxLog; size?: "sm" 
         },
         onError: (err) => {
           setConfirm(null);
-          toast.error(getErrorMessage(err, "The decision was not saved."));
+          toast.error(
+            decideErrorMessage(err) ?? getErrorMessage(err, "The decision was not saved."),
+          );
         },
       },
     );

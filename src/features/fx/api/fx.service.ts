@@ -64,11 +64,17 @@ export const fxService = {
   /** SUPER_ADMIN. Back to the rate before the last applied change. Queued (202). */
   rollback: () => api.post<FxLog>(fx.rollback),
 
-  /** SUPER_ADMIN. A run waiting for approval goes ahead. Queued (202). */
-  approve: (logId: string) => api.post<FxLog>(fx.approve(logId)),
+  /**
+   * SUPER_ADMIN. A run waiting for approval goes ahead. Queued (202). A 400
+   * (the run no longer waits) is expected when another tab decided first;
+   * the buttons show it as a toast, so it is not logged.
+   */
+  approve: (logId: string) =>
+    api.post<FxLog>(fx.approve(logId), undefined, { quietStatuses: [400] }),
 
-  /** SUPER_ADMIN. A run waiting for approval is dropped. */
-  reject: (logId: string) => api.post<FxLog>(fx.reject(logId)),
+  /** SUPER_ADMIN. A run waiting for approval is dropped. A 400 as for approve. */
+  reject: (logId: string) =>
+    api.post<FxLog>(fx.reject(logId), undefined, { quietStatuses: [400] }),
 
   /** Active products and parts, all vs linked. Four one-row list calls. */
   getCoverage: async (): Promise<FxCoverage> => {

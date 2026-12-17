@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { ApiError } from "@/lib/api/error";
+
 import type { FxLog, FxPreview, FxRateRow, FxSettings } from "../types/fx";
 import {
   buildSettingsPatch,
+  decideErrorMessage,
   isBusyStatus,
   latestFetch,
   parseOfficialRate,
@@ -161,5 +164,36 @@ describe("fx-controls: settings", () => {
         approvalThresholdPercent: "Must be higher than the minimum change",
       },
     });
+  });
+});
+
+describe("decideErrorMessage", () => {
+  const bad = (status: string) =>
+    new ApiError(
+      `Only a change waiting for approval can be approved (this one is ${status}).`,
+      400,
+      { message: `Only a change waiting for approval can be approved (this one is ${status}).` },
+    );
+
+  it("names what happened to the run", () => {
+    expect(decideErrorMessage(bad("REJECTED"))).toBe("This change was already rejected.");
+    expect(decideErrorMessage(bad("APPROVED"))).toBe("This change was already approved.");
+    expect(decideErrorMessage(bad("APPLIED"))).toBe("This change was already approved.");
+    expect(decideErrorMessage(bad("SUPERSEDED"))).toBe(
+      "A newer rate check replaced this change.",
+    );
+  });
+
+  it("falls back for a 400 with another status or no status", () => {
+    expect(decideErrorMessage(bad("FAILED"))).toBe("Someone already decided on this change.");
+    expect(decideErrorMessage(new ApiError("Bad request", 400, null))).toBe(
+      "Someone already decided on this change.",
+    );
+  });
+
+  it("leaves other errors to the caller", () => {
+    expect(decideErrorMessage(new ApiError("Server error", 500, null))).toBeNull();
+    expect(decideErrorMessage(new ApiError("Not found", 404, null))).toBeNull();
+    expect(decideErrorMessage(new Error("network"))).toBeNull();
   });
 });
