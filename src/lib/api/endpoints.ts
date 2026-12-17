@@ -278,6 +278,8 @@ export const API_ENDPOINTS = {
         endpoint(`/v1/invoice/manual/${manualInvoiceId}`),
       cancel: (manualInvoiceId: string) =>
         endpoint(`/v1/invoice/manual/${manualInvoiceId}/cancel`),
+      markPaid: (manualInvoiceId: string) =>
+        endpoint(`/v1/invoice/manual/${manualInvoiceId}/mark-paid`),
     },
   },
   customerMgt: {

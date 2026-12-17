@@ -27,31 +27,79 @@ const lineItemSchema = z.object({
   unitPrice: z.number().positive("Unit price must be greater than 0"),
 });
 
-export const createManualInvoiceSchema = z.object({
-  customer: z.object({
-    firstName: z.string().min(1, "Customer first name is required").max(100),
-    lastName: z.string().min(1, "Customer last name is required").max(100),
-    email: z.string().email("Enter a valid email").max(255).optional(),
-    phone: z.string().max(20).optional(),
-    address: addressSchema.optional(),
-  }),
-  customerId: z.string().uuid().optional(),
-  lineItems: z
-    .array(lineItemSchema)
-    .min(1, "Add at least one item")
-    .max(100, "Too many items"),
-  taxRate: z.number().min(0).max(100).optional(),
-  shippingCost: z.number().min(0).optional(),
-  currency: z.string().length(3).default("NGN"),
-  saleChannel: z.string().max(50).optional(),
-  paymentMethod: z.string().min(1, "Payment method is required").max(50),
-  paymentReference: z.string().max(200).optional(),
-  notes: z.string().max(2000).optional(),
-  /** Set from the authenticated admin, not user-entered. */
-  issuedBy: z.string().max(200).optional(),
-});
+/**
+ * `PAID`: the money is already in (the default). `PENDING`: issued before the
+ * customer pays; staff mark it paid later (backend ask 69).
+ */
+export const MANUAL_INVOICE_CREATE_STATUSES = ["PAID", "PENDING"] as const;
+export type ManualInvoiceCreateStatus =
+  (typeof MANUAL_INVOICE_CREATE_STATUSES)[number];
+
+export const createManualInvoiceSchema = z
+  .object({
+    customer: z.object({
+      firstName: z.string().min(1, "Customer first name is required").max(100),
+      lastName: z.string().min(1, "Customer last name is required").max(100),
+      email: z.string().email("Enter a valid email").max(255).optional(),
+      phone: z.string().max(20).optional(),
+      address: addressSchema.optional(),
+    }),
+    customerId: z.string().uuid().optional(),
+    lineItems: z
+      .array(lineItemSchema)
+      .min(1, "Add at least one item")
+      .max(100, "Too many items"),
+    taxRate: z.number().min(0).max(100).optional(),
+    shippingCost: z.number().min(0).optional(),
+    currency: z.string().length(3).default("NGN"),
+    saleChannel: z.string().max(50).optional(),
+    status: z.enum(MANUAL_INVOICE_CREATE_STATUSES).default("PAID"),
+    /**
+     * Required for a PAID invoice. The spec marks it optional since ask 69, but
+     * the server still answers 400 when a PAID invoice has none, so the form
+     * checks it here (the refine below).
+     */
+    paymentMethod: z.string().min(1).max(50).optional(),
+    paymentReference: z.string().max(200).optional(),
+    notes: z.string().max(2000).optional(),
+    /** Set from the authenticated admin, not user-entered. */
+    issuedBy: z.string().max(200).optional(),
+  })
+  .refine((v) => v.status !== "PAID" || !!v.paymentMethod, {
+    message: "Payment method is required",
+    path: ["paymentMethod"],
+  });
 
 export type CreateManualInvoiceInput = z.infer<typeof createManualInvoiceSchema>;
+
+/**
+ * `POST /invoice/manual/{id}/mark-paid`. `paidAt` may be in the past (a
+ * transfer that came in yesterday) but not in the future; the server uses now
+ * when it is left out.
+ */
+export const markManualInvoicePaidSchema = z.object({
+  paymentMethod: z.string().min(1, "Payment method is required").max(50),
+  paymentReference: z.string().max(200).optional(),
+  paidAt: z.iso
+    .datetime({ offset: true })
+    .refine((v) => new Date(v).getTime() <= Date.now(), {
+      message: "The payment date cannot be in the future",
+    })
+    .optional(),
+});
+
+export type MarkManualInvoicePaidInput = z.infer<
+  typeof markManualInvoicePaidSchema
+>;
+
+/** The payment methods staff pick from (create form and mark-paid). */
+export const MANUAL_PAYMENT_METHODS = [
+  "Cash",
+  "Bank Transfer",
+  "POS",
+  "Card",
+  "Cheque",
+] as const;
 
 /** A line item as held in the form (already numeric). */
 export interface ManualLineItemDraft {
@@ -88,6 +136,8 @@ export interface ManualInvoiceFormState {
   taxRate: string;
   shippingCost: string;
   currency: string;
+  /** Paid now, or issued unpaid and marked paid later. */
+  status: ManualInvoiceCreateStatus;
   paymentMethod: string;
   paymentReference: string;
   saleChannel: string;
@@ -111,6 +161,7 @@ export const EMPTY_MANUAL_INVOICE_FORM: ManualInvoiceFormState = {
   taxRate: "",
   shippingCost: "",
   currency: "NGN",
+  status: "PAID",
   paymentMethod: "Cash",
   paymentReference: "",
   saleChannel: "Walk in",
@@ -163,7 +214,12 @@ export function buildManualInvoicePayload(
       unitPrice: item.unitPrice,
     })),
     currency: form.currency || "NGN",
-    paymentMethod: form.paymentMethod.trim(),
+    status: form.status,
+    // An unpaid invoice records the payment when it is marked paid, so the
+    // method and reference the form still holds are not sent.
+    ...(form.status === "PAID" && form.paymentMethod.trim()
+      ? { paymentMethod: form.paymentMethod.trim() }
+      : {}),
     ...(toNumber(form.taxRate) !== undefined
       ? { taxRate: toNumber(form.taxRate) }
       : {}),
@@ -171,7 +227,7 @@ export function buildManualInvoicePayload(
       ? { shippingCost: toNumber(form.shippingCost) }
       : {}),
     ...(form.saleChannel.trim() ? { saleChannel: form.saleChannel.trim() } : {}),
-    ...(form.paymentReference.trim()
+    ...(form.status === "PAID" && form.paymentReference.trim()
       ? { paymentReference: form.paymentReference.trim() }
       : {}),
     ...(form.notes.trim() ? { notes: form.notes.trim() } : {}),

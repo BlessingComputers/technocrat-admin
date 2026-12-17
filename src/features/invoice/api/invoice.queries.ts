@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { toast } from "react-hot-toast";
 import { getErrorMessage } from "@/lib/api/error-message";
+import { markPaidErrorMessage } from "../utils/invoice-utils";
 import { invoiceService } from "./invoice.service";
 import type {
   InvoiceListParams,
@@ -13,7 +14,10 @@ import type {
   RefundItemInput,
   SubmitReviewItem,
 } from "../types/invoice";
-import type { CreateManualInvoiceInput } from "../schemas/manual-invoice";
+import type {
+  CreateManualInvoiceInput,
+  MarkManualInvoicePaidInput,
+} from "../schemas/manual-invoice";
 
 export const invoiceKeys = {
   all: ["invoices"] as const,
@@ -147,6 +151,35 @@ export function useCancelManualInvoice() {
     },
     onError: (error) => {
       toast.error(getErrorMessage(error, "Failed to cancel manual invoice"));
+    },
+  });
+}
+
+export function useMarkManualInvoicePaid() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      manualInvoiceId,
+      data,
+    }: {
+      manualInvoiceId: string;
+      data: MarkManualInvoicePaidInput;
+    }) => invoiceService.markManualInvoicePaid(manualInvoiceId, data),
+    onSuccess: (_, { manualInvoiceId }) => {
+      queryClient.invalidateQueries({
+        queryKey: invoiceKeys.manualDetail(manualInvoiceId),
+      });
+      queryClient.invalidateQueries({ queryKey: invoiceKeys.all });
+      toast.success("Invoice marked as paid");
+    },
+    onError: (error) => {
+      // 409 ALREADY_PAID / INVOICE_CANCELLED: someone else moved it first.
+      // Refresh so the page shows the state that won.
+      queryClient.invalidateQueries({ queryKey: invoiceKeys.all });
+      toast.error(
+        markPaidErrorMessage(error) ??
+          getErrorMessage(error, "Failed to mark the invoice as paid"),
+      );
     },
   });
 }

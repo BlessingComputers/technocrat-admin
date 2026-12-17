@@ -17,7 +17,10 @@ import type {
   StaffWorkload,
   SubmitReviewItem,
 } from "../types/invoice";
-import type { CreateManualInvoiceInput } from "../schemas/manual-invoice";
+import type {
+  CreateManualInvoiceInput,
+  MarkManualInvoicePaidInput,
+} from "../schemas/manual-invoice";
 
 const E = API_ENDPOINTS.invoice;
 
@@ -119,6 +122,12 @@ export const invoiceService = {
 
   cancelManualInvoice: (manualInvoiceId: string) =>
     api.post<ManualInvoice>(E.manual.cancel(manualInvoiceId)),
+
+  /** PENDING → PAID. Needs `invoices:approve`, the same as cancel. */
+  markManualInvoicePaid: (
+    manualInvoiceId: string,
+    data: MarkManualInvoicePaidInput,
+  ) => api.post<ManualInvoice>(E.manual.markPaid(manualInvoiceId), data),
 
   /** For pro forma invoices. Public route, so no `orders:read` needed. */
   getPaymentBankAccounts: () =>

@@ -199,7 +199,11 @@ export interface RefundSummary {
 // under /v1/invoice/manual). Staff create these by hand for offline sales where
 // money was already collected. Status is only PAID or CANCELLED.
 
-export type ManualInvoiceStatus = "PAID" | "CANCELLED";
+/**
+ * `PENDING` = issued before the customer paid (backend ask 69). Staff move it
+ * to `PAID` with `POST /invoice/manual/{id}/mark-paid`.
+ */
+export type ManualInvoiceStatus = "PENDING" | "PAID" | "CANCELLED";
 
 export interface ManualInvoiceCustomer {
   id?: string;
@@ -240,7 +244,10 @@ export interface ManualInvoiceListItem {
   status: ManualInvoiceStatus | string;
   currency?: string;
   totalAmount: number;
-  paymentMethod?: string;
+  /** Null while PENDING, unless staff typed one at issue time. */
+  paymentMethod?: string | null;
+  /** When it was paid; null while PENDING. */
+  paidAt?: string | null;
   createdBy?: ManualInvoiceStaff;
   issuedBy?: string;
   createdAt: string;
@@ -264,9 +271,10 @@ export interface ManualInvoice extends ManualInvoiceListItem {
   taxAmount: number;
   shippingCost: number;
   lineItems: ManualInvoiceLineItem[];
-  paymentReference?: string;
+  paymentReference?: string | null;
   notes?: string;
   billingAddress?: InvoiceAddress | null;
+  cancelledAt?: string | null;
   updatedAt?: string;
 }
 

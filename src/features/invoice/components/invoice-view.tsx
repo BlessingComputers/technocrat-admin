@@ -19,6 +19,7 @@ import { InvoiceTable } from "./invoice-table";
 import { InvoicePagination } from "./invoice-pagination";
 import { ManualInvoiceTable } from "./manual/manual-invoice-table";
 import { Card } from "@/components/ui/card";
+import { MANUAL_STATUS_OPTIONS } from "../utils/invoice-utils";
 import type {
   InvoiceListParams,
   InvoiceStatus,
@@ -52,7 +53,12 @@ export function InvoiceView() {
   const isManual = tab === "MANUAL";
 
   const [search, setSearch] = useState("");
+  // One filter per list: the order-invoice and manual statuses differ, and
+  // each backend refuses the other's values.
   const [status, setStatus] = useState<InvoiceStatus | "">("");
+  const [manualStatus, setManualStatus] = useState<ManualInvoiceStatus | "">(
+    "",
+  );
   const [page, setPage] = useState(1);
 
   const params: InvoiceListParams = {
@@ -66,7 +72,7 @@ export function InvoiceView() {
     page,
     limit: LIMIT,
     search,
-    status: status as ManualInvoiceStatus | "",
+    status: manualStatus,
   };
 
   const { data: dashboard, isLoading: dashboardLoading } =
@@ -83,7 +89,7 @@ export function InvoiceView() {
   const listLoading = isManual ? manualLoading : isLoading;
 
   const rowCount = isManual ? manualInvoices.length : invoices.length;
-  const hasFilters = !!search || !!status;
+  const hasFilters = !!search || !!(isManual ? manualStatus : status);
   const showControls = rowCount > 0 || hasFilters || listLoading;
 
   function handleTabChange(next: InvoiceTabValue) {
@@ -123,12 +129,22 @@ export function InvoiceView() {
       <Card className="gap-0 overflow-hidden py-0">
         {showControls && (
           <div className="p-6 pb-4">
-            <InvoiceFilterBar
-              search={search}
-              onSearchChange={(v) => resetTo(() => setSearch(v))}
-              status={status}
-              onStatusChange={(v) => resetTo(() => setStatus(v))}
-            />
+            {isManual ? (
+              <InvoiceFilterBar<ManualInvoiceStatus>
+                search={search}
+                onSearchChange={(v) => resetTo(() => setSearch(v))}
+                status={manualStatus}
+                onStatusChange={(v) => resetTo(() => setManualStatus(v))}
+                statusOptions={MANUAL_STATUS_OPTIONS}
+              />
+            ) : (
+              <InvoiceFilterBar
+                search={search}
+                onSearchChange={(v) => resetTo(() => setSearch(v))}
+                status={status}
+                onStatusChange={(v) => resetTo(() => setStatus(v))}
+              />
+            )}
           </div>
         )}
 

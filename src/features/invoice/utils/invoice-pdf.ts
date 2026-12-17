@@ -139,12 +139,19 @@ export function invoicePdfData(invoice: Invoice): InvoicePdfData {
   };
 }
 
+/** A PENDING manual invoice is not paid yet, so it must never print "Paid". */
+export function manualStatusLabel(status: string): string {
+  if (status === "CANCELLED") return "Cancelled";
+  if (status === "PENDING") return "Unpaid";
+  return "Paid";
+}
+
 export function manualInvoicePdfData(invoice: ManualInvoice): InvoicePdfData {
   const customer = invoice.customerSnapshot ?? invoice.customer ?? null;
   return {
     invoiceNumber: invoice.invoiceNumber || invoice.manualInvoiceId,
     issuedAt: invoice.createdAt,
-    statusLabel: invoice.status === "CANCELLED" ? "Cancelled" : "Paid",
+    statusLabel: manualStatusLabel(invoice.status),
     orderRef: shortRef(invoice.orderNumber, invoice.orderId),
     currency: invoice.currency || "NGN",
     customer: {
@@ -298,6 +305,7 @@ const PILL: Record<string, { fill: Rgb; text: Rgb }> = {
   Paid: { fill: [220, 245, 228], text: [21, 128, 61] },
   Cancelled: { fill: [254, 226, 226], text: [185, 28, 28] },
   "Awaiting payment": { fill: [254, 243, 199], text: [180, 83, 9] },
+  Unpaid: { fill: [254, 243, 199], text: [180, 83, 9] },
 };
 const PILL_DEFAULT = { fill: [243, 244, 246] as Rgb, text: MUTED };
 

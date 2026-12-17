@@ -5,11 +5,11 @@ import { formatPrice } from "@/lib/utils/format";
 import { cn } from "@/lib/utils/cn";
 import { InvoiceTableSkeleton } from "../invoice-skeletons";
 import { InvoiceEmptyState } from "../invoice-empty-state";
-import { formatInvoiceDate, invoiceStatusMeta } from "../../utils/invoice-utils";
-import type {
-  InvoiceStatus,
-  ManualInvoiceListItem,
-} from "../../types/invoice";
+import {
+  formatInvoiceDate,
+  manualInvoiceStatusMeta,
+} from "../../utils/invoice-utils";
+import type { ManualInvoiceListItem } from "../../types/invoice";
 
 interface ManualInvoiceTableProps {
   invoices: ManualInvoiceListItem[];
@@ -54,7 +54,7 @@ export function ManualInvoiceTable({
         </thead>
         <tbody>
           {invoices.map((inv) => {
-            const meta = invoiceStatusMeta(inv.status as InvoiceStatus);
+            const meta = manualInvoiceStatusMeta(inv.status);
             return (
               <tr
                 key={inv.manualInvoiceId}

@@ -14,11 +14,13 @@ import {
 } from "@/components/shared/filter-bar";
 import type { InvoiceStatus } from "../types/invoice";
 
-interface InvoiceFilterBarProps {
+interface InvoiceFilterBarProps<S extends string = InvoiceStatus> {
   search: string;
   onSearchChange: (value: string) => void;
-  status: InvoiceStatus | "";
-  onStatusChange: (value: InvoiceStatus | "") => void;
+  status: S | "";
+  onStatusChange: (value: S | "") => void;
+  /** The statuses to offer. Defaults to the order-invoice statuses. */
+  statusOptions?: readonly { value: S; label: string }[];
 }
 
 const STATUS_OPTIONS: { value: InvoiceStatus; label: string }[] = [
@@ -30,18 +32,23 @@ const STATUS_OPTIONS: { value: InvoiceStatus; label: string }[] = [
   { value: "CANCELLED", label: "Cancelled" },
 ];
 
-export function InvoiceFilterBar({
+export function InvoiceFilterBar<S extends string = InvoiceStatus>({
   search,
   onSearchChange,
   status,
   onStatusChange,
-}: InvoiceFilterBarProps) {
+  statusOptions,
+}: InvoiceFilterBarProps<S>) {
+  const options = (statusOptions ?? STATUS_OPTIONS) as readonly {
+    value: S;
+    label: string;
+  }[];
   return (
     <FilterBar>
       <Select
         value={status || "ALL"}
         onValueChange={(val) =>
-          onStatusChange(val === "ALL" ? "" : (val as InvoiceStatus))
+          onStatusChange(val === "ALL" ? "" : (val as S))
         }
       >
         <SelectTrigger className={filterControlClass}>
@@ -49,7 +56,7 @@ export function InvoiceFilterBar({
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="ALL">All status</SelectItem>
-          {STATUS_OPTIONS.map((opt) => (
+          {options.map((opt) => (
             <SelectItem key={opt.value} value={opt.value}>
               {opt.label}
             </SelectItem>
