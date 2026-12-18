@@ -9,7 +9,7 @@ import {
 
 import { PRICE_AGE_QUERY_KEY } from "@/lib/utils/price-age";
 import { fxService } from "./fx.service";
-import type { FxLinkInput, FxSettingsInput, FxStatus } from "../types/fx";
+import type { FxLinkInput, FxScope, FxSettingsInput, FxStatus } from "../types/fx";
 import { isBusyStatus } from "../utils/fx-controls";
 
 export const fxKeys = {
@@ -136,6 +136,51 @@ export function useFxRollback() {
   return useMutation({
     mutationFn: () => fxService.rollback(),
     onSuccess: () => refreshFx(queryClient, true),
+  });
+}
+
+/**
+ * Asks the rate sources now. Changes no price, but the fetched rates are
+ * saved, so the rate card's "Last check" moves.
+ */
+export function useFxLiveRate() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => fxService.liveRate(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: fxKeys.status() }),
+  });
+}
+
+/** A dry run for an emergency rate. POST, so a mutation: each click asks again. */
+export function useFxPreviewScoped() {
+  return useMutation({
+    mutationFn: ({ officialRate, scope }: { officialRate: number; scope: FxScope }) =>
+      fxService.previewScoped(officialRate, scope),
+  });
+}
+
+/** Queues an emergency rate for a selection. The history shows the run. */
+export function useFxApplyScoped() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ officialRate, scope }: { officialRate: number; scope: FxScope }) =>
+      fxService.applyScoped(officialRate, scope),
+    onSuccess: () => refreshFx(queryClient, true),
+  });
+}
+
+/**
+ * Type-ahead over the linked items of one catalogue, for the emergency
+ * selection. Unlinked items are skipped by the backend, so they are not
+ * offered. Off below two characters; the picker debounces the term.
+ */
+export function useFxLinkedSearch(kind: "product" | "part", term: string) {
+  const q = term.trim();
+  return useQuery({
+    queryKey: [...fxKeys.all, "linked-search", kind, q],
+    queryFn: () => fxService.searchLinked(kind, q),
+    enabled: q.length >= 2,
+    staleTime: 30_000,
   });
 }
 

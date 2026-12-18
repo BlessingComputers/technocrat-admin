@@ -6,6 +6,7 @@ import { usePermissions } from "@/lib/auth/use-permissions";
 
 import { FxPendingApproval } from "./fx-approval";
 import { FxCoverageCard } from "./fx-coverage-card";
+import { FxEmergencyTools } from "./fx-emergency";
 import { FxHistory } from "./fx-history";
 import { FxLinkForm } from "./fx-link-form";
 import { FxRateCard } from "./fx-rate-card";
@@ -20,8 +21,8 @@ import { FxStandingLinks } from "./fx-standing-links";
  * other staff see the settings read-only. The backend's 403 is the real
  * boundary; this only decides what to show.
  *
- * Not here yet: the emergency tools (`live-rate`, `apply-scoped`, backend
- * PR #384) and the Miden compare (`miden-rate`).
+ * The emergency tools (`live-rate`, `apply-scoped`, backend PR #384) sit
+ * under the rate controls. Not here yet: the Miden compare (`miden-rate`).
  */
 export function FxWorkspaceView() {
   const { can, isSuperAdmin } = usePermissions();
@@ -52,6 +53,7 @@ export function FxWorkspaceView() {
         <FxRateCard canAct={isSuperAdmin} />
         {isSuperAdmin && <FxSetRate />}
       </div>
+      {isSuperAdmin && <FxEmergencyTools />}
       <FxSettingsCard canEdit={isSuperAdmin} />
       <FxCoverageCard />
       {isSuperAdmin ? (

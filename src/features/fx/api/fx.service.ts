@@ -12,6 +12,10 @@ import type {
   FxHistoryPage,
   FxLinkInput,
   FxLinkResult,
+  FxLiveRate,
+  FxScopedDryRun,
+  FxScope,
+  FxScopedQueued,
   FxStandingLink,
 } from "../types/fx";
 
@@ -45,6 +49,21 @@ async function countParts(fxLinked?: "true"): Promise<number> {
   return res.meta?.total ?? 0;
 }
 
+interface ItemSearchEnvelope {
+  data?: Array<{ id: string; name: string }>;
+}
+
+/** Linked, active items whose name, model or part number matches. DB UUIDs. */
+async function searchLinked(kind: "product" | "part", q: string): Promise<FxTaxonomyOption[]> {
+  const params = { q, limit: 20, page: 1, isActive: "true", fxLinked: "true" };
+  // As in the counts above: products need `raw`, parts nest `data` already.
+  const res =
+    kind === "product"
+      ? await api.get<ItemSearchEnvelope>(products.list, { params, raw: true })
+      : await api.get<ItemSearchEnvelope>(products.parts.list, { params });
+  return (res?.data ?? []).map((item) => ({ id: item.id, name: item.name }));
+}
+
 export const fxService = {
   /** Settings, applied rate, newest fetched rates, waiting run. `products:read`. */
   getStatus: () => api.get<FxStatus>(fx.status),
@@ -60,6 +79,28 @@ export const fxService = {
 
   /** SUPER_ADMIN. Sets the official rate by hand; the gap is added. Queued (202). */
   applyRate: (officialRate: number) => api.post<FxLog>(fx.apply, { officialRate }),
+
+  /**
+   * SUPER_ADMIN, 10 a minute. Asks the rate sources now. Saves the fetched
+   * rates to the history and changes no price, setting or waiting run.
+   */
+  liveRate: () => api.post<FxLiveRate>(fx.liveRate),
+
+  /**
+   * SUPER_ADMIN. What an emergency rate would do to the selected linked
+   * items. A dry run: writes nothing (200).
+   */
+  previewScoped: (officialRate: number, scope: FxScope) =>
+    api.post<FxScopedDryRun>(fx.applyScoped, { ...scope, officialRate, dryRun: true }),
+
+  /**
+   * SUPER_ADMIN. Applies an emergency rate to the selected linked items only.
+   * Queued (202). The shop rate, the settings and a waiting run do not change.
+   */
+  applyScoped: (officialRate: number, scope: FxScope) =>
+    api.post<FxScopedQueued>(fx.applyScoped, { ...scope, officialRate, dryRun: false }),
+
+  searchLinked,
 
   /** SUPER_ADMIN. Back to the rate before the last applied change. Queued (202). */
   rollback: () => api.post<FxLog>(fx.rollback),

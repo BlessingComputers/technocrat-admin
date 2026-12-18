@@ -4,6 +4,8 @@ import { ApiError } from "@/lib/api/error";
 
 import type { FxLog, FxPreview, FxRateRow, FxSettings } from "../types/fx";
 import {
+  EMPTY_SELECTION,
+  addPicked,
   buildSettingsPatch,
   checkRateSource,
   decideErrorMessage,
@@ -14,6 +16,8 @@ import {
   rateSourceMismatch,
   rollbackTarget,
   scheduleLabel,
+  scopedKey,
+  selectionToScope,
   settingsToForm,
   suggestedOfficialRate,
 } from "./fx-controls";
@@ -219,5 +223,51 @@ describe("decideErrorMessage", () => {
     expect(decideErrorMessage(new ApiError("Server error", 500, null))).toBeNull();
     expect(decideErrorMessage(new ApiError("Not found", 404, null))).toBeNull();
     expect(decideErrorMessage(new Error("network"))).toBeNull();
+  });
+});
+
+describe("selectionToScope", () => {
+  it("is null when nothing is picked", () => {
+    expect(selectionToScope(EMPTY_SELECTION)).toBeNull();
+  });
+
+  it("sends picked items as ids and leaves out appliesTo", () => {
+    expect(
+      selectionToScope({
+        ...EMPTY_SELECTION,
+        appliesTo: "PARTS",
+        products: [{ id: "p1", name: "ThinkPad" }],
+        parts: [{ id: "x1", name: "Charger" }],
+      }),
+    ).toEqual({ productIds: ["p1"], partIds: ["x1"] });
+  });
+
+  it("sends appliesTo only with a category or brand, and never ALL", () => {
+    expect(selectionToScope({ ...EMPTY_SELECTION, categoryId: "c1", appliesTo: "PRODUCTS" })).toEqual({
+      categoryIds: ["c1"],
+      appliesTo: "PRODUCTS",
+    });
+    expect(selectionToScope({ ...EMPTY_SELECTION, brandId: "b1" })).toEqual({ brandIds: ["b1"] });
+  });
+});
+
+describe("scopedKey", () => {
+  it("ignores the order of picked items", () => {
+    expect(scopedKey(1500, { productIds: ["a", "b"] })).toBe(scopedKey(1500, { productIds: ["b", "a"] }));
+  });
+
+  it("changes with the rate or the selection", () => {
+    const base = scopedKey(1500, { categoryIds: ["c1"] });
+    expect(scopedKey(1501, { categoryIds: ["c1"] })).not.toBe(base);
+    expect(scopedKey(1500, { categoryIds: ["c1"], appliesTo: "PARTS" })).not.toBe(base);
+    expect(scopedKey(1500, { brandIds: ["c1"] })).not.toBe(base);
+  });
+});
+
+describe("addPicked", () => {
+  it("adds an item once", () => {
+    const one = addPicked([], { id: "p1", name: "ThinkPad" });
+    expect(addPicked(one, { id: "p1", name: "ThinkPad" })).toHaveLength(1);
+    expect(addPicked(one, { id: "p2", name: "EliteBook" })).toHaveLength(2);
   });
 });
