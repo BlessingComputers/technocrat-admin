@@ -9,6 +9,7 @@ import { getErrorMessage } from "@/lib/api/error-message";
 
 import {
   dealTargetScopeKey,
+  targetHasScope,
   type DealDetail,
   type DealEditOutcome,
   type DealTarget,
@@ -107,18 +108,46 @@ export function describeDealEditPlan(plan: DealEditPlan): string {
 }
 
 /**
- * Index of the first target whose exact scope an earlier target already
- * names, or -1. The backend refuses such a list with a 400 that points at no
- * row, so the form catches it first.
+ * Every repeated target, as its index → the index of the first target with
+ * the same exact scope, in list order. The backend refuses a list with a
+ * repeat with a 400 that points at no row, so the form catches them first,
+ * all at once: a 100-row deal must not need one save per repeat.
+ *
+ * A row that names no scope yet is skipped: two fresh empty rows are not a
+ * repeat, and the form's own validation catches them.
  */
-export function duplicateTargetIndex(targets: DealTarget[]): number {
-  const seen = new Set<string>();
-  for (let i = 0; i < targets.length; i++) {
-    const key = dealTargetScopeKey(targets[i]);
-    if (seen.has(key)) return i;
-    seen.add(key);
+export function duplicateTargetMap(targets: DealTarget[]): Map<number, number> {
+  const firstByKey = new Map<string, number>();
+  const repeats = new Map<number, number>();
+  targets.forEach((t, i) => {
+    if (!targetHasScope(t)) return;
+    const key = dealTargetScopeKey(t);
+    const first = firstByKey.get(key);
+    if (first === undefined) firstByKey.set(key, i);
+    else repeats.set(i, first);
+  });
+  return repeats;
+}
+
+/**
+ * The form error for a list with repeats: names each repeated row, the row
+ * it repeats and, for one repeat, the item, so staff need not save again to
+ * find the next one.
+ */
+export function describeDuplicateTargets(
+  repeats: Map<number, number>,
+  targets: DealTarget[],
+): string {
+  if (repeats.size === 1) {
+    const [i, first] = [...repeats][0];
+    const name = targets[i]?.notes?.trim();
+    const what = name ? `“${name}”` : "the same category and brand";
+    return `Targets ${first + 1} and ${i + 1} both put ${what} on sale. A deal can list each item only once. Remove one of the two.`;
   }
-  return -1;
+  const pairs = [...repeats].map(([i, first]) => `${i + 1} repeats ${first + 1}`);
+  const shown = pairs.slice(0, 8).join(", ");
+  const more = pairs.length > 8 ? `, and ${pairs.length - 8} more` : "";
+  return `${repeats.size} targets repeat an earlier one (${shown}${more}). A deal can list each item only once. Remove the repeats; the first of each stays.`;
 }
 
 function errorCode(err: unknown): string | undefined {
