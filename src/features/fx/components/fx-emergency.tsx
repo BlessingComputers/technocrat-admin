@@ -151,7 +151,7 @@ function DryRunResult({ dry }: { dry: FxScopedDryRun }) {
   const reanchored = dry.products.reanchored + dry.parts.reanchored;
 
   return (
-    <div className="space-y-4 rounded-lg border border-border bg-muted/30 p-4">
+    <div className="min-w-0 space-y-4 rounded-lg border border-border bg-muted/30 p-4">
       <div className="space-y-1">
         <p className="text-sm text-muted-foreground">
           Selection rate{" "}
@@ -184,8 +184,10 @@ function DryRunResult({ dry }: { dry: FxScopedDryRun }) {
       {reanchored > 0 && (
         <p className="text-sm text-muted-foreground">
           {plural(reanchored, "item")} {reanchored === 1 ? "has" : "have"} no dollar price yet.{" "}
-          {reanchored === 1 ? "It gets" : "They get"} one, and {reanchored === 1 ? "its" : "their"} price
-          does not move.
+          {reanchored === 1 ? "Its" : "Their"} dollar price is worked out from{" "}
+          {reanchored === 1 ? "its" : "their"} current price at the shop rate,{" "}
+          {formatRate(dry.appliedRate)}. Then {reanchored === 1 ? "it moves" : "they move"} to the new rate
+          too.
         </p>
       )}
 
@@ -369,9 +371,11 @@ export function FxEmergencyTools() {
           </p>
         </div>
 
-        <div className="grid items-start gap-6 lg:grid-cols-[2fr_3fr]">
+        {/* minmax(0, …): an fr column never shrinks below its content, so a long
+            product name would widen the card past the page. */}
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           {/* Fetch the rate now */}
-          <section className="space-y-4">
+          <section className="min-w-0 space-y-4">
             <SectionHead
               icon="solar:download-minimalistic-linear"
               title="Fetch the rate now"
@@ -385,7 +389,7 @@ export function FxEmergencyTools() {
           </section>
 
           {/* Apply a rate to a selection */}
-          <section className="space-y-5 border-t border-border pt-6 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+          <section className="min-w-0 space-y-5 border-t border-border pt-6 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
             <SectionHead
               icon="solar:target-linear"
               title="Apply a rate to a selection"
