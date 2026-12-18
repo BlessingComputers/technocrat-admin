@@ -383,6 +383,8 @@ export const API_ENDPOINTS = {
     check: endpoint("/v1/pricing/fx/check"),
     preview: endpoint("/v1/pricing/fx/preview"),
     apply: endpoint("/v1/pricing/fx/apply"),
+    liveRate: endpoint("/v1/pricing/fx/live-rate"),
+    applyScoped: endpoint("/v1/pricing/fx/apply-scoped"),
     rollback: endpoint("/v1/pricing/fx/rollback"),
     approve: (logId: string) => endpoint(`/v1/pricing/fx/logs/${logId}/approve`),
     reject: (logId: string) => endpoint(`/v1/pricing/fx/logs/${logId}/reject`),

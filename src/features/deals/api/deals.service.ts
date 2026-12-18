@@ -110,7 +110,8 @@ export const dealsService = {
   /**
    * Cancel every rule this deal started (items go back to their next rule, or
    * base price) and mark it ENDED.
-   * Terminal: to run the same sale again, create another deal.
+   * Terminal: to run the same sale again, "Run again" copies it into a new
+   * draft (`/pricing/deals/new?from=<id>`).
    *
    * Safe to call after the expiry sweep has already reset the rules — resetting
    * an inactive rule is a no-op write, not an error. 409 `DEAL_NOT_ACTIVE`

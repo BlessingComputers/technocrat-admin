@@ -1,4 +1,5 @@
 import type {
+  FxAppliesTo,
   FxLog,
   FxLogStatus,
   FxMover,
@@ -6,9 +7,11 @@ import type {
   FxRateRow,
   FxRateSourceMode,
   FxRounding,
+  FxScope,
   FxSettings,
   FxSettingsInput,
   FxStatus,
+  FxTaxonomyOption,
 } from "../types/fx";
 import { ApiError } from "@/lib/api/error";
 
@@ -160,14 +163,76 @@ export function parseOfficialRate(input: string): { ok: true; value: number } | 
 
 export type FxMoverRow = FxMover & { kind: "Product" | "Part" };
 
+/** The two mover lists a preview or a dry run carries. */
+type MoverLists = { products: { topMovers: FxMover[] }; parts: { topMovers: FxMover[] } };
+
 /** Products and parts together, the biggest moves first. */
-export function previewMovers(preview: FxPreview, limit = 10): FxMoverRow[] {
+export function previewMovers(preview: FxPreview | MoverLists, limit = 10): FxMoverRow[] {
   return [
     ...preview.products.topMovers.map((m) => ({ ...m, kind: "Product" as const })),
     ...preview.parts.topMovers.map((m) => ({ ...m, kind: "Part" as const })),
   ]
     .sort((a, b) => Math.abs(b.changePercent) - Math.abs(a.changePercent))
     .slice(0, limit);
+}
+
+// ── Emergency selection ──────────────────────────────────────────────────────
+
+/** The emergency form's selection, as the staff member picks it. */
+export interface FxSelection {
+  categoryId: string | null;
+  brandId: string | null;
+  /** Which items the category and brand cover. */
+  appliesTo: FxAppliesTo;
+  products: FxTaxonomyOption[];
+  parts: FxTaxonomyOption[];
+}
+
+export const EMPTY_SELECTION: FxSelection = {
+  categoryId: null,
+  brandId: null,
+  appliesTo: "ALL",
+  products: [],
+  parts: [],
+};
+
+/**
+ * The `apply-scoped` selection, or null when nothing is picked (the backend
+ * answers 422 then). `appliesTo` only matters with a category or a brand, so
+ * it is sent only then.
+ */
+export function selectionToScope(sel: FxSelection): FxScope | null {
+  const area = sel.categoryId != null || sel.brandId != null;
+  const scope: FxScope = {
+    ...(sel.products.length > 0 && { productIds: sel.products.map((p) => p.id) }),
+    ...(sel.parts.length > 0 && { partIds: sel.parts.map((p) => p.id) }),
+    ...(sel.categoryId != null && { categoryIds: [sel.categoryId] }),
+    ...(sel.brandId != null && { brandIds: [sel.brandId] }),
+    ...(area && sel.appliesTo !== "ALL" && { appliesTo: sel.appliesTo }),
+  };
+  return Object.keys(scope).length > 0 ? scope : null;
+}
+
+/**
+ * A key for one rate and one selection. A dry run counts only while the form
+ * still has the rate and the selection it was asked for; the order of picked
+ * items does not matter.
+ */
+export function scopedKey(officialRate: number, scope: FxScope): string {
+  const sorted = (ids?: string[]) => (ids ? [...ids].sort() : []);
+  return JSON.stringify([
+    officialRate,
+    sorted(scope.productIds),
+    sorted(scope.partIds),
+    sorted(scope.categoryIds),
+    sorted(scope.brandIds),
+    scope.appliesTo ?? "ALL",
+  ]);
+}
+
+/** Adds an item once; a second pick of the same item changes nothing. */
+export function addPicked(list: readonly FxTaxonomyOption[], item: FxTaxonomyOption): FxTaxonomyOption[] {
+  return list.some((i) => i.id === item.id) ? [...list] : [...list, item];
 }
 
 /** "₦1,960,000": a selling price, whole Naira. */

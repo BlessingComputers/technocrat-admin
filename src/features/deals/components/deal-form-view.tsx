@@ -61,38 +61,48 @@ import {
  * by target, with no rollback. So the form says what will change and asks
  * first, never sends `startsAt`, and parks the per-target results for the
  * deal's page (`useUpdateDeal`).
+ *
+ * `copyOf` is the "Run again" path (`/pricing/deals/new?from=<id>`): an ENDED
+ * deal cannot be edited or restarted (`DEAL_NOT_EDITABLE`), so its name, notes,
+ * coupon rule and targets fill a NEW draft instead. The end time does not come
+ * across: the old one has passed, and the backend refuses a past one.
  */
-export function DealFormView({ deal }: { deal?: DealDetail } = {}) {
+export function DealFormView({
+  deal,
+  copyOf,
+}: { deal?: DealDetail; copyOf?: DealDetail } = {}) {
   const router = useRouter();
   const { can } = usePermissions();
   const createDeal = useCreateDeal();
   const updateDeal = useUpdateDeal();
   const isEdit = !!deal;
   const isRunning = deal?.status === "ACTIVE";
+  // What fills the form: the deal being edited, or the one being run again.
+  const prefill = deal ?? copyOf;
   const saving = createDeal.isPending || updateDeal.isPending;
 
   // Read once, on mount: the edit route keys this view by deal id, so a
   // different deal remounts it rather than fighting the typed state.
   const [initialEndsAt] = useState(() => toDealTimeInput(deal?.expiresAt));
   const [initialShared] = useState(() =>
-    deal ? sharedDiscountMagnitude(deal.targets) : null,
+    prefill ? sharedDiscountMagnitude(prefill.targets) : null,
   );
 
-  const [name, setName] = useState(deal?.name ?? "");
+  const [name, setName] = useState(prefill?.name ?? "");
   const [endsAt, setEndsAt] = useState(initialEndsAt);
-  const [notes, setNotes] = useState(deal?.notes ?? "");
+  const [notes, setNotes] = useState(prefill?.notes ?? "");
   const [allowCouponStacking, setAllowCouponStacking] = useState(
-    deal?.allowCouponStacking ?? false,
+    prefill?.allowCouponStacking ?? false,
   );
   const [uniformDiscount, setUniformDiscount] = useState(
-    !deal || initialShared !== null,
+    !prefill || initialShared !== null,
   );
   const [sharedDiscount, setSharedDiscount] = useState(
     initialShared === null ? "" : String(initialShared),
   );
   const [targets, setTargets] = useState<DealTargetDraft[]>(() =>
-    deal && deal.targets.length > 0
-      ? deal.targets.map(targetToDraft)
+    prefill && prefill.targets.length > 0
+      ? prefill.targets.map(targetToDraft)
       : [emptyTargetDraft()],
   );
   const [error, setError] = useState<string | null>(null);
@@ -247,7 +257,9 @@ export function DealFormView({ deal }: { deal?: DealDetail } = {}) {
       ? describeDealEditPlan(planDealEdit(deal, pendingRunningSave.targets))
       : "";
 
-  const backHref = deal ? `/pricing/deals?deal=${deal.id}` : "/pricing/deals";
+  const backHref = prefill
+    ? `/pricing/deals?deal=${prefill.id}`
+    : "/pricing/deals";
 
   if (!canWrite) {
     return (
@@ -277,9 +289,19 @@ export function DealFormView({ deal }: { deal?: DealDetail } = {}) {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <PageHeader
-        title={isRunning ? "Edit running deal" : isEdit ? "Edit draft" : "New deal"}
-        description={
+        title={
           isRunning
+            ? "Edit running deal"
+            : isEdit
+              ? "Edit draft"
+              : copyOf
+                ? "Run deal again"
+                : "New deal"
+        }
+        description={
+          copyOf
+            ? `A copy of “${copyOf.name}”, saved as a new draft. Set a new end time and check the targets. Nothing changes price until you start it.`
+            : isRunning
             ? "This deal is live. Saving changes prices right away: a removed target goes back to its next rule or base price, an added one goes on sale."
             : isEdit
             ? "Change the name, the end time, the coupon rule or what is on sale. It stays a draft — nothing changes price until you start it."

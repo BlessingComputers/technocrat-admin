@@ -132,7 +132,7 @@ export interface FxSettings {
   roundingStrategy: FxRounding;
   /** The pricing rate prices follow now (official + gap). Null until set up. */
   appliedRate: FxDecimal | null;
-  /** Null after a rollback (backend bug, see issue #387). */
+  /** Null before the first rate. Backends before cc4a4b1 (#387) also nulled it after a rollback. */
   appliedOfficialRate: FxDecimal | null;
   appliedAt: string | null;
   lastFetchedAt: string | null;
@@ -221,4 +221,90 @@ export interface FxPreview {
   firstSetUp: boolean;
   products: { linked: number; unlinked: number; variantsChanged: number; topMovers: FxMover[] };
   parts: { linked: number; unlinked: number; partsChanged: number; topMovers: FxMover[] };
+}
+
+// ── Emergency tools ──────────────────────────────────────────────────────────
+// `POST /pricing/fx/live-rate` and `POST /pricing/fx/apply-scoped` (backend
+// PR #384, schemas in #389 / cc4a4b1). Neither touches the shop rate, the
+// settings or a waiting run.
+
+/** `POST /pricing/fx/live-rate`: the sources asked now. Changes no price. */
+export interface FxLiveRate {
+  fetchedAt: string;
+  /** The source the API prices from. */
+  rateSource: FxRateSourceMode;
+  sources: Array<{ source: string; rate: number; buyRate?: number }>;
+  errors: string[];
+  gapPercent: number;
+  appliedRate: number | null;
+  /**
+   * The last three are optional: backends before cc4a4b1 (#387) do not send
+   * them. The Technocrat backend has #384 without #389.
+   */
+  scheduledCheck?: FxScheduledCheck | null;
+  /** True when the worker's scheduled check used another source. */
+  sourceMismatch?: boolean;
+  warning?: string | null;
+  /** False when a check would hold: no source answered, or the sources disagree. */
+  usable: boolean;
+  reason: string | null;
+  /** The rate to send to `apply-scoped` (or `apply`). Null when not usable. */
+  officialRate: number | null;
+  source: string | null;
+  /** officialRate plus the gap: what prices would follow. */
+  pricingRate: number | null;
+  /** pricingRate against the shop rate now. Null before the first rate. */
+  changePercent: number | null;
+}
+
+/** What an emergency rate covers. At least one list must have an id. */
+export interface FxScope {
+  productIds?: string[];
+  partIds?: string[];
+  /** Subcategories included. */
+  categoryIds?: string[];
+  /** With categoryIds, an item must match both. */
+  brandIds?: string[];
+  /** Which items the categories and brands cover. productIds/partIds always count. */
+  appliesTo?: FxAppliesTo;
+}
+
+interface FxScopedBase {
+  officialRate: number;
+  gapPercent: number;
+  /** The pricing rate for the selection: official + gap. */
+  rate: number;
+  /** The shop rate now. It does not move. */
+  appliedRate: number;
+  changePercent: number;
+  scope: FxScope;
+}
+
+/** `apply-scoped` with `dryRun: true` (200). Writes nothing. */
+export interface FxScopedDryRun extends FxScopedBase {
+  dryRun: true;
+  products: {
+    linked: number;
+    skippedUnlinked: number;
+    variantsChanged: number;
+    /** Linked items with no dollar price yet: they get one, and no price moves. */
+    reanchored: number;
+    skippedChanged: number;
+    topMovers: FxMover[];
+  };
+  parts: {
+    linked: number;
+    skippedUnlinked: number;
+    partsChanged: number;
+    reanchored: number;
+    skippedChanged: number;
+    topMovers: FxMover[];
+  };
+}
+
+/** `apply-scoped` with `dryRun: false` (202). The history shows the run. */
+export interface FxScopedQueued extends FxScopedBase {
+  dryRun: false;
+  logId: string;
+  status: "QUEUED";
 }

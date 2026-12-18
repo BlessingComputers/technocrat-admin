@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { AppIcon } from "@/components/shared/app-icon";
 import { SkeletonRows } from "@/components/shared/skeletons";
@@ -9,6 +10,8 @@ import { Card } from "@/components/ui/card";
 import { ApiError } from "@/lib/api/error";
 
 import { useDeal } from "../api/deals.queries";
+import type { DealDetail } from "../types/deals";
+import { runAgainHref } from "../utils/deal-edit";
 import { DealFormView } from "./deal-form-view";
 
 /**
@@ -19,6 +22,48 @@ import { DealFormView } from "./deal-form-view";
  * form whose save would come back 409.
  */
 export function DealEditView({ dealId }: { dealId: string }) {
+  return (
+    <LoadedDeal dealId={dealId}>
+      {(deal) =>
+        deal.status === "ENDED" ? (
+          <Blocked
+            title="An ended deal can’t be edited"
+            body="It is kept for the record. To run the same sale again, press Run again: it copies this deal into a new draft."
+            backHref={`/pricing/deals?deal=${deal.id}`}
+            action={{
+              href: runAgainHref(deal.id),
+              label: "Run again",
+            }}
+          />
+        ) : (
+          <DealFormView key={deal.id} deal={deal} />
+        )
+      }
+    </LoadedDeal>
+  );
+}
+
+/**
+ * `/pricing/deals/new?from=<id>`: load a deal, usually an ENDED one, and fill
+ * the create form with it. The save makes a new draft; the source is not
+ * touched.
+ */
+export function DealCopyView({ sourceId }: { sourceId: string }) {
+  return (
+    <LoadedDeal dealId={sourceId}>
+      {(deal) => <DealFormView key={`copy-${deal.id}`} copyOf={deal} />}
+    </LoadedDeal>
+  );
+}
+
+/** Load one deal, with the loading and error states both views share. */
+function LoadedDeal({
+  dealId,
+  children,
+}: {
+  dealId: string;
+  children: (deal: DealDetail) => ReactNode;
+}) {
   const { data: deal, isLoading, isError, error, refetch } = useDeal(dealId);
 
   if (isLoading) {
@@ -44,17 +89,7 @@ export function DealEditView({ dealId }: { dealId: string }) {
     );
   }
 
-  if (deal.status === "ENDED") {
-    return (
-      <Blocked
-        title="An ended deal can’t be edited"
-        body="It is kept for the record. To run the same sale again, create a new deal."
-        backHref={`/pricing/deals?deal=${deal.id}`}
-      />
-    );
-  }
-
-  return <DealFormView key={deal.id} deal={deal} />;
+  return <>{children(deal)}</>;
 }
 
 function Blocked({
@@ -62,11 +97,13 @@ function Blocked({
   body,
   onRetry,
   backHref = "/pricing/deals",
+  action,
 }: {
   title: string;
   body: string;
   onRetry?: () => void;
   backHref?: string;
+  action?: { href: string; label: string };
 }) {
   return (
     <Card className="mx-auto max-w-3xl items-center justify-center gap-3 py-16 text-center">
@@ -90,6 +127,11 @@ function Blocked({
         <Button asChild variant="ghost">
           <Link href={backHref}>Back to deals</Link>
         </Button>
+        {action && (
+          <Button asChild>
+            <Link href={action.href}>{action.label}</Link>
+          </Button>
+        )}
       </div>
     </Card>
   );
