@@ -47,8 +47,8 @@ const deal = {
   },
 } as unknown as DealDetail;
 
-function renderPanel(outcome?: DealEditOutcome) {
-  vi.spyOn(dealsService, "getDeal").mockResolvedValue(deal);
+function renderPanel(outcome?: DealEditOutcome, subject: DealDetail = deal) {
+  vi.spyOn(dealsService, "getDeal").mockResolvedValue(subject);
   vi.spyOn(dealsService, "getCategories").mockResolvedValue([]);
   vi.spyOn(dealsService, "getBrands").mockResolvedValue([]);
   vi.spyOn(dealsService, "getPartTypes").mockResolvedValue([]);
@@ -99,5 +99,15 @@ describe("DealDetailView on a running deal", () => {
     expect(screen.getByText("Not added")).toBeTruthy();
     expect(screen.getByText(/another deal covers this product/)).toBeTruthy();
     expect(screen.getByText(/Still on sale: HP Omen 16/)).toBeTruthy();
+  });
+});
+
+describe("DealDetailView on an ended deal", () => {
+  it("offers Run again in place of Edit and End", async () => {
+    renderPanel(undefined, { ...deal, status: "ENDED" });
+    const runAgain = await screen.findByRole("link", { name: /Run again/ });
+    expect(runAgain.getAttribute("href")).toBe("/pricing/deals/new?from=d1");
+    expect(screen.queryByRole("link", { name: /Edit/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /End deal/ })).toBeNull();
   });
 });

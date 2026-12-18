@@ -35,7 +35,11 @@ import {
   type DealStartResult,
   type DealTarget,
 } from "../types/deals";
-import { dealErrorMessage, describeDealEditPlan } from "../utils/deal-edit";
+import {
+  dealErrorMessage,
+  describeDealEditPlan,
+  runAgainHref,
+} from "../utils/deal-edit";
 import {
   dealExpiry,
   dealStart,
@@ -125,6 +129,7 @@ export function DealDetailView({
 
   const canStart = deal.status === "DRAFT" || deal.status === "SCHEDULED";
   const canEnd = deal.status === "ACTIVE";
+  const canRunAgain = deal.status === "ENDED";
 
   const doStart = () => {
     const promise = startDeal.mutateAsync(deal.id);
@@ -220,6 +225,14 @@ export function DealDetailView({
             End deal
           </Button>
         )}
+        {canWrite && canRunAgain && (
+          <Button asChild className="h-10 rounded-lg px-5 font-semibold">
+            <Link href={runAgainHref(deal.id)}>
+              <AppIcon icon="solar:restart-linear" className="mr-2 size-5" />
+              Run again
+            </Link>
+          </Button>
+        )}
       </div>
 
       <DealRail deal={deal} others={others} now={now} />
@@ -259,7 +272,7 @@ export function DealDetailView({
           ? "You can edit or delete this draft until you start it. Once it is running, you can still edit it, and every save changes prices at once."
           : canEnd
             ? "Edit adds, removes or reprices targets while the deal runs. Prices change as soon as you save. End takes everything off sale for good."
-            : "An ended deal can’t be edited. To run the same sale again, create a new deal."}
+            : "An ended deal can’t be edited or restarted. Run again copies it into a new draft, so you can set a new end time and start it."}
       </p>
 
       <ConfirmModal
@@ -288,7 +301,7 @@ export function DealDetailView({
         onClose={() => setConfirmEnd(false)}
         onConfirm={doEnd}
         title="End this deal?"
-        description="Every price this deal changed goes back to its standing markup rule, or to base price when no rule matches. The deal is closed for good — there is no re-starting it. To run the same sale again, create a new deal."
+        description="Every price this deal changed goes back to its standing markup rule, or to base price when no rule matches. The deal is closed for good — there is no re-starting it. To change the end time, cancel and use Edit instead. To run the same sale again later, use Run again on the ended deal."
         confirmText="End deal"
         variant="destructive"
         isPending={endDeal.isPending}

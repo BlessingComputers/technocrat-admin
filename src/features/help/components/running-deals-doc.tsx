@@ -316,7 +316,7 @@ export function RunningDealsDoc() {
             ],
             [
               "Ended",
-              "Finished, by hand or by its end time. Prices are back on their standing markup (or base) and it can't be restarted.",
+              "Finished, by hand or by its end time. Prices are back on their standing markup (or base) and it can't be restarted. Run again copies it into a new draft.",
             ],
           ]}
         />
@@ -379,9 +379,12 @@ export function RunningDealsDoc() {
           how many of each were reset.
         </p>
         <Callout tone="warn" title="Ending is final">
-          An ended deal can&apos;t be restarted. To run the same sale again,
-          create a new deal. Nothing is lost: the ended one stays in the list for
-          the record.
+          An ended deal can&apos;t be edited or restarted. To change only the
+          end time of a running deal, use <b>Edit</b>, not End deal. To run the
+          same sale again, press <b>Run again</b> on the ended deal: it copies
+          the name, notes, coupon rule and targets into a new draft. Set a new
+          end time, save, then start it. The ended one stays in the list for the
+          record.
         </Callout>
         <Callout tone="note" title="Prices go back to their standing markup">
           When a deal ends, each product goes back to the markup rule that
