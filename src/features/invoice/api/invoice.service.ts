@@ -17,7 +17,10 @@ import type {
   StaffWorkload,
   SubmitReviewItem,
 } from "../types/invoice";
-import type { CreateManualInvoiceInput } from "../schemas/manual-invoice";
+import type {
+  CreateManualInvoiceInput,
+  MarkManualInvoicePaidInput,
+} from "../schemas/manual-invoice";
 
 const E = API_ENDPOINTS.invoice;
 
@@ -119,6 +122,19 @@ export const invoiceService = {
 
   cancelManualInvoice: (manualInvoiceId: string) =>
     api.post<ManualInvoice>(E.manual.cancel(manualInvoiceId)),
+
+  /**
+   * PENDING → PAID. Needs `invoices:approve`, the same as cancel. A 409
+   * (ALREADY_PAID / INVOICE_CANCELLED) is expected when another tab moved
+   * the invoice first; the mutation shows it as a toast, so it is not logged.
+   */
+  markManualInvoicePaid: (
+    manualInvoiceId: string,
+    data: MarkManualInvoicePaidInput,
+  ) =>
+    api.post<ManualInvoice>(E.manual.markPaid(manualInvoiceId), data, {
+      quietStatuses: [409],
+    }),
 
   /** For pro forma invoices. Public route, so no `orders:read` needed. */
   getPaymentBankAccounts: () =>

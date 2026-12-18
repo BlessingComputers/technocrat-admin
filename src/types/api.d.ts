@@ -447,6 +447,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/upload-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a promotion banner upload token (staff, NEW ask 68)
+         * @description Exchanges the staff session (cookie or bearer) for a short-lived token that works **only** on the promotion banner uploads:
+         *
+         *     - `POST /api/v1/promotions/{id}/slides`
+         *     - `PATCH /api/v1/promotions/{id}/slides/{slideId}` (multipart only)
+         *
+         *     Send it as `Authorization: Bearer <token>`. Any other route refuses it with **401 `UPLOAD_SCOPE_ONLY`**. It is meant to be fetched by the admin's server-side bridge, like `/api/auth/socket-token`, so the session cookie never reaches browser JS.
+         *
+         *     - **Lifetime:** `expiresIn` seconds: 300 (5 minutes), or less if the session token expires sooner. Fetch a new one per save.
+         *     - **Revocation:** it shares the session's jti and session version, so logout, logout from all devices and a password reset revoke it at once.
+         *     - **Permissions:** checked on the upload route as usual (`promotions:write`), not here.
+         *
+         *     Staff only: a customer session gets **403 `STAFF_ONLY`**. Rate limit 30/min.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Upload token issued */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            success: boolean;
+                            /** @example Upload token issued */
+                            message: string;
+                            data: {
+                                /** @description JWT with scope "upload" */
+                                token: string;
+                                /**
+                                 * @description Seconds until it expires
+                                 * @example 300
+                                 */
+                                expiresIn: number;
+                            };
+                        };
+                    };
+                };
+                /** @description No, expired or revoked session */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not a staff session (STAFF_ONLY) */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Too many requests (30/min) */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/staff/login": {
         parameters: {
             query?: never;
@@ -8415,6 +8499,7 @@ export interface paths {
                  *     | `HUNT_ITEM_REQUIRES_PICKUP` | Cart contains a live treasure-hunt item and `deliveryMethod` is not `SELF_PICKUP` (backend-asks item 29, 2026-09-07) |
                  *     | `HUNT_ITEM_REQUIRES_IDEMPOTENCY_KEY` | Cart contains a live treasure-hunt item and `idempotencyKey` was not sent |
                  *     | `HUNT_ITEM_QUANTITY_LIMIT` | Cart holds more than one unit of a live treasure-hunt item (backend-asks item 39) |
+                 *     | `PHONE_REQUIRED` | No phone on the profile, in `phone` or on the shipping address (ask 67). A pickup order has no address, so it needs the profile phone or `phone` |
                  */
                 400: {
                     headers: {
@@ -12443,12 +12528,12 @@ export interface paths {
         };
         /**
          * List manual (offline) invoices
-         * @description Returns a paginated list of manual invoices, kept SEPARATE from the auto-generated order invoices so the audit distinction stays clear. Filterable by status (PAID/CANCELLED), search (invoice id/number, customer name), and date range. Requires invoices:read.
+         * @description Returns a paginated list of manual invoices, kept SEPARATE from the auto-generated order invoices so the audit distinction stays clear. Filterable by status (PENDING/PAID/CANCELLED), search (invoice id/number, customer first or last name, company name; case-sensitive for names), and date range. Each item has companyName, paymentMethod (null if unknown) and paidAt (null while PENDING). Requires invoices:read.
          */
         get: {
             parameters: {
                 query?: {
-                    status?: "PAID" | "CANCELLED";
+                    status?: "PENDING" | "PAID" | "CANCELLED";
                     search?: string;
                     page?: string;
                     limit?: string;
@@ -12466,6 +12551,25 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            success: true;
+                            data: components["schemas"]["ManualInvoiceListItem"][];
+                            pagination: {
+                                total: number;
+                                page: number;
+                                limit: number;
+                                totalPages: number;
+                            };
+                        };
+                    };
+                };
+                /** @description Invalid query (e.g. unknown status) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
                     content?: never;
                 };
                 /** @description Forbidden */
@@ -12480,7 +12584,7 @@ export interface paths {
         put?: never;
         /**
          * Create a manual (offline) invoice
-         * @description SYNCHRONOUS (returns 201 + the created invoice). Staff create an invoice for an offline sale where money was already collected, typing in the customer details and line items by hand. Totals are computed server-side: subtotal = Σ(quantity × unitPrice); taxAmount = subtotal × taxRate% (taxRate is OPTIONAL — omit/0 for no tax); total = subtotal + taxAmount + shippingCost. There is NO discount on manual invoices. The invoice is created with status PAID and stamps the issuing staff member for the audit trail. Requires invoices:write.
+         * @description SYNCHRONOUS (returns 201 + the created invoice). Staff create an invoice for an offline sale where money was already collected, typing in the customer details and line items by hand. Totals are computed server-side: subtotal = Σ(quantity × unitPrice); taxAmount = subtotal × taxRate% (taxRate is OPTIONAL — omit/0 for no tax); total = subtotal + taxAmount + shippingCost. There is NO discount on manual invoices. status: PAID (default) needs paymentMethod and sets paidAt to now. status: PENDING (issued before payment) makes paymentMethod/paymentReference optional and leaves paidAt null; mark it paid later with POST /manual/{id}/mark-paid. customer.companyName (optional, max 200) is kept in customerSnapshot.companyName (null when not given). The issuing staff member is stamped for the audit trail. Requires invoices:write.
          */
         post: {
             parameters: {
@@ -12495,14 +12599,20 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Manual invoice created (status PAID); the full invoice is returned */
+                /** @description Manual invoice created (PAID or PENDING); the full invoice is returned */
                 201: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            success: true;
+                            data: components["schemas"]["ManualInvoice"];
+                        };
+                    };
                 };
-                /** @description Validation failed (missing line items, invalid amounts, etc.) */
+                /** @description Validation failed (missing line items, invalid amounts, paymentMethod missing on a PAID invoice, companyName over 200 characters, etc.) */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -12565,7 +12675,13 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            success: true;
+                            data: components["schemas"]["ManualInvoice"];
+                        };
+                    };
                 };
                 /** @description Forbidden */
                 403: {
@@ -12602,7 +12718,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel a manual (offline) invoice
-         * @description Marks a manual invoice CANCELLED (for a void or a mistake). The record is retained for audit — it is not deleted. Fails if the invoice is already cancelled. Requires invoices:approve.
+         * @description Marks a manual invoice CANCELLED (for a void or a mistake), from PENDING or PAID. The record is retained for audit — it is not deleted. Fails if the invoice is already cancelled. Requires invoices:approve.
          */
         post: {
             parameters: {
@@ -12645,6 +12761,90 @@ export interface paths {
                 };
                 /** @description Manual invoice not found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invoice/manual/{manualInvoiceId}/mark-paid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark a PENDING manual invoice paid
+         * @description Moves a PENDING manual invoice to PAID and records how and when it was paid. paidAt defaults to now and may be in the past (a transfer that came in yesterday), not in the future. Logged with the staff id. Requires invoices:approve (same as cancel).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    manualInvoiceId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MarkManualInvoicePaidRequest"];
+                };
+            };
+            responses: {
+                /** @description Marked paid; status PAID, paidAt set */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            success: true;
+                            data: components["schemas"]["ManualInvoice"];
+                        };
+                    };
+                };
+                /** @description Validation failed (paymentMethod missing, paidAt not an ISO date-time or in the future) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Staff authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden (needs invoices:approve) */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Manual invoice not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description code ALREADY_PAID (already PAID) or INVOICE_CANCELLED (cancelled) */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -22490,7 +22690,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk-link parts to a product
-         * @description Link up to 50 parts to a product in one call. Each link is upserted independently — failed links do not roll back successful ones. **At least one linked → 200** (partial success: failed items carry `status: "failed"` and an `error`). **None linked → 422 `NO_PARTS_LINKED`**, with the same `{ linked: 0, results }` in `data` so each part's reason can be shown — previously a total failure was also a 200, which made it look like success.
+         * @description Link up to 50 parts to a product in one call. Each link is upserted independently — failed links do not roll back successful ones. **At least one linked → 200** (partial success: failed items carry `status: "failed"` and an `error`). **None linked → 422 `NO_PARTS_LINKED`**, with the same `{ linked: 0, results }` in `data` so each part's reason can be shown — previously a total failure was also a 200, which made it look like success. **Uploader credit (ask 66):** each newly linked part earns its uploader one update (one per staff member, part and UTC day; none on a part you created the same day), the same as `POST /products/{productId}/parts`.
          */
         post: {
             parameters: {
@@ -25772,7 +25972,7 @@ export interface paths {
          *     ### Updates
          *
          *     Every staff save to an existing product or part is logged with the fields it changed. A logged edit earns one update when all of these hold:
-         *     - it was a single-item edit, not `POST /products/bulk-edit`, `POST /products/variants/pricing/bulk` or `POST /products/parts/bulk-edit`;
+         *     - it was a single-item edit, not `POST /products/bulk-edit`, `POST /products/variants/pricing/bulk` or `POST /products/parts/bulk-edit`. **Exception (ask 66):** attaching existing parts with `POST /products/{productId}/parts/bulk` counts, one update per newly linked part (the call takes at most 50 parts, each picked by hand), the same as `POST /products/{productId}/parts`;
          *     - it changed something other than `isActive` / `isFeatured`;
          *     - the product is not hidden;
          *     - the same staff member did not create that item on the same day.
@@ -30322,11 +30522,20 @@ export interface paths {
          *
          *     **Content-Type:** `multipart/form-data`
          *
+         *     ### Auth: session or upload token (NEW, ask 68)
+         *
+         *     Besides the normal staff session, this route accepts an **upload token** as `Authorization: Bearer <token>` (from `GET /api/auth/upload-token`, 5 minutes). That lets the admin send a large banner straight to the API instead of through its Vercel function (~4.5 MB body limit). Blacklist (logout), session version, staff and **`promotions:write`** checks still apply: a staff member without the permission gets 403. An upload token on any other route gets 401 `UPLOAD_SCOPE_ONLY`.
+         *
+         *     ### Size limits (NEW, ask 68)
+         *
+         *     - **15 MB per file** (was 5 MB). Over it: **413** `FILE_TOO_LARGE`, `details: { maxBytes: 15728640, field }`, message names the limit.
+         *     - **35 MB per request** (two 15 MB files plus form fields), checked from `Content-Length` before any file is read: **413** `REQUEST_TOO_LARGE`, `details: { maxBytes, receivedBytes }`.
+         *
          *     ### Form fields
          *
          *     | Field | Type | Required | Description |
          *     |---|---|---|---|
-         *     | `files` | file (repeatable) | Yes | Desktop images — JPEG/PNG/WebP/GIF, max **5 MB** each, max **20 files** per request. **Animated GIF or WebP keeps its animation** (stored as animated WebP). Any other file type fails the whole request with 400 `UNSUPPORTED_FILE_TYPE` (NEW, ask 51) and no slides are created. |
+         *     | `files` | file (repeatable) | Yes | Desktop images — JPEG/PNG/WebP/GIF, max **15 MB** each (was 5 MB, ask 68), max **20 files** per request. **Animated GIF or WebP keeps its animation** (stored as animated WebP). Any other file type fails the whole request with 400 `UNSUPPORTED_FILE_TYPE` (NEW, ask 51) and no slides are created. |
          *     | `mobileFiles` | file (repeatable) | No | Mobile images. This is a **separate recomposed file, not a crop** of the desktop image — a wide banner with a headline does not survive being squeezed into a phone-shaped frame. Same limits as `files`. Does not need one entry per desktop file — it can be sparse. |
          *     | `mobileIndexes` | string (JSON array of integers) | Required if `mobileFiles` is sent | Explicit index mapping, **not positional**. `mobileIndexes[i]` names which `files[]` index `mobileFiles[i]` is the mobile version of. Example: `files` has 3 entries, only entries 0 and 2 have a mobile version → send `mobileFiles: [mobileForSlide0, mobileForSlide2]` and `mobileIndexes: "[0,2]"`. Each index must be unique and within range of `files`. |
          *     | `metadata` | string (JSON) | No | JSON array of metadata objects, **one per file in the same order**. If omitted, slides are created with no captions or links. |
@@ -30414,6 +30623,13 @@ export interface paths {
                     };
                     content?: never;
                 };
+                /** @description No/expired/revoked session or upload token. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 /** @description promotions:write permission required */
                 403: {
                     headers: {
@@ -30423,6 +30639,13 @@ export interface paths {
                 };
                 /** @description Promotion not found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description NEW (ask 68): `FILE_TOO_LARGE` (a file over 15 MB, `details.maxBytes`) or `REQUEST_TOO_LARGE` (request over 35 MB, `details.maxBytes`). */
+                413: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -30500,9 +30723,11 @@ export interface paths {
          *     Accepts **either** Content-Type:
          *
          *     - `application/json` — metadata-only edit, exactly as before this field set was added.
-         *     - `multipart/form-data` — same metadata fields as regular form fields, plus an optional `file` (replaces the desktop image) and/or `mobileFile` (replaces the mobile image). Same types and rules as on create: JPEG/PNG/WebP/GIF, animated GIF/WebP kept as animated WebP. Omit either to leave that image untouched. When a replacement is supplied, the old storage object is deleted only after the new upload succeeds.
+         *     - `multipart/form-data` — same metadata fields as regular form fields, plus an optional `file` (replaces the desktop image) and/or `mobileFile` (replaces the mobile image). Same types, rules and limits as on create (15 MB per file, 35 MB per request, ask 68): JPEG/PNG/WebP/GIF, animated GIF/WebP kept as animated WebP. Omit either to leave that image untouched. When a replacement is supplied, the old storage object is deleted only after the new upload succeeds.
          *
          *     Requires **`promotions:write`**.
+         *
+         *     **Upload token (NEW, ask 68):** a multipart request may authenticate with an upload token (`GET /api/auth/upload-token`) as `Authorization: Bearer`. A JSON metadata edit still needs a normal session; an upload token there gets 401 `UPLOAD_SCOPE_ONLY`.
          */
         patch: {
             parameters: {
@@ -30571,6 +30796,13 @@ export interface paths {
                     };
                     content?: never;
                 };
+                /** @description No/expired/revoked session or token; `UPLOAD_SCOPE_ONLY` for an upload token on a JSON (non-multipart) edit. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 /** @description promotions:write permission required */
                 403: {
                     headers: {
@@ -30580,6 +30812,13 @@ export interface paths {
                 };
                 /** @description Slide not found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description NEW (ask 68): `FILE_TOO_LARGE` (over 15 MB, `details.maxBytes`) or `REQUEST_TOO_LARGE` (over 35 MB). */
+                413: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -31619,6 +31858,65 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pricing/fx/miden-rate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Miden's rate with the official rate (read-only)
+         * @description Asks Miden (`GET cards/get-rate?currency=NGN`) and the official sources now. Nothing is saved and no price changes. Works whether or not Miden pricing is switched on, so Miden can be tried before prices follow it.
+         *
+         *     **Miden pricing** is switched on per server with `FX_RATE_SOURCE=miden`. Prices then follow Miden's **sellRate** (₦ per $1 to buy dollars) plus `gapPercent`, and the official rate becomes a safety check: a check is **held** when Miden fails, when no official source answers, or when Miden is more than `FX_MIDEN_MAX_GAP_PERCENT` (default 10) from the official rate. Unset, nothing changes.
+         *
+         *     | Field | Meaning |
+         *     |---|---|
+         *     | `enabled` | Whether this server prices from Miden (`FX_RATE_SOURCE=miden`). |
+         *     | `miden` | `{ sellRate, buyRate }`, or `{ error }` if Miden failed (e.g. 403: get-rate not enabled for our client). |
+         *     | `official` | `{ source, rate }`, the rate Miden is checked against; `null` if none answered. |
+         *     | `differencePercent` | Miden sell rate vs official, in % (positive = Miden higher). |
+         *     | `maxGapPercent` | The allowed difference. |
+         *     | `result` | `USABLE` or `HELD` (what a check would do in Miden mode), with `reason`. |
+         *     | `pricingRate` | Miden sell rate + `gapPercent`: the rate prices would follow. |
+         *     | `appliedRate` | The rate prices follow now. |
+         *
+         *     **SUPER_ADMIN only.**
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Rates compared. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Super admins only. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -33396,6 +33694,11 @@ export interface components {
              */
             notes?: string;
             /**
+             * @description NEW (ask 67). Contact phone, `08012345678` or `+2348012345678` — no spaces. The order uses the profile phone first, then this, then the shipping address phone; with none of them → 400 `PHONE_REQUIRED`. When the profile has no phone, this one is saved to it; an existing profile phone is never replaced. Same rule as manual checkout.
+             * @example 08031234567
+             */
+            phone?: string;
+            /**
              * @description REQUIRED in practice — see the 400 response below. `policyVersion` must match the currently published version from `GET /api/v1/policy/current`. `clientAcceptedAt` is optional context only (when the customer clicked accept in their own browser) — the server's own receipt time is what gets recorded as authoritative, never this value.
              * @example {
              *       "policyVersion": "2026-09-01",
@@ -34023,6 +34326,65 @@ export interface components {
             /** Format: uuid */
             variantId?: string;
         };
+        ManualInvoice: {
+            /** Format: uuid */
+            id: string;
+            /** @example MINV-9F3A2B1C */
+            manualInvoiceId: string;
+            /** @example MINV-2026-000042 */
+            invoiceNumber: string;
+            customerSnapshot: {
+                /** @description Linked customer id, or "MANUAL". */
+                customerId: string;
+                firstName: string;
+                lastName: string;
+                email: string;
+                phone: string | null;
+                /**
+                 * @description The buying company (ask 70). null when not given; absent on invoices made before it existed.
+                 * @example Adeyemi Logistics Limited
+                 */
+                companyName: string | null;
+                address: {
+                    addressLine1: string;
+                    addressLine2: string | null;
+                    city: string;
+                    state: string;
+                    postalCode: string;
+                    country: string;
+                };
+            };
+            /** Format: uuid */
+            customerId: string | null;
+            lineItems: Record<string, never>[];
+            subtotalAmount: number;
+            taxRate: number;
+            taxAmount: number;
+            shippingCost: number;
+            totalAmount: number;
+            currency: string;
+            /** @enum {string} */
+            status: "PENDING" | "PAID" | "CANCELLED";
+            saleChannel: string | null;
+            /** @description null on a PENDING invoice created without one. */
+            paymentMethod: string | null;
+            paymentReference: string | null;
+            notes: string | null;
+            issuedBy: string | null;
+            /** Format: date-time */
+            issuedAt: string;
+            /**
+             * Format: date-time
+             * @description null while PENDING.
+             */
+            paidAt: string | null;
+            /** Format: date-time */
+            cancelledAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         CreateManualInvoiceRequest: {
             customer: {
                 firstName: string;
@@ -34030,6 +34392,7 @@ export interface components {
                 /** Format: email */
                 email?: string;
                 phone?: string;
+                companyName?: string;
                 address?: {
                     addressLine1: string;
                     addressLine2?: string | null;
@@ -34053,9 +34416,35 @@ export interface components {
             /** @default NGN */
             currency: string;
             saleChannel?: string;
-            paymentMethod: string;
+            /**
+             * @default PAID
+             * @enum {string}
+             */
+            status: "PAID" | "PENDING";
+            paymentMethod?: string;
             paymentReference?: string;
             notes?: string;
+        };
+        ManualInvoiceListItem: {
+            manualInvoiceId: string;
+            invoiceNumber: string;
+            customerName: string;
+            companyName: string | null;
+            totalAmount: number;
+            /** @enum {string} */
+            status: "PENDING" | "PAID" | "CANCELLED";
+            paymentMethod: string | null;
+            /** Format: date-time */
+            paidAt: string | null;
+            issuedBy: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        MarkManualInvoicePaidRequest: {
+            paymentMethod: string;
+            paymentReference?: string;
+            /** Format: date-time */
+            paidAt?: string;
         };
         ReassignInvoiceRequest: {
             /** Format: uuid */
@@ -36692,8 +37081,19 @@ export interface components {
                 lastName: string;
                 /** Format: email */
                 email: string;
+                /** @description Profile phone only. Often empty on online orders — use contactPhone to call the customer. */
                 phone: string | null;
             };
+            /**
+             * @description NEW (ask 67). The phone to call: profile phone, else the shipping address phone, else the billing address phone. null when none exists.
+             * @example 08031234567
+             */
+            contactPhone: string | null;
+            /**
+             * @description Where contactPhone came from, e.g. to label "From the delivery address". null with contactPhone.
+             * @enum {string|null}
+             */
+            contactPhoneSource: "PROFILE" | "SHIPPING_ADDRESS" | "BILLING_ADDRESS" | null;
             /** @description Raw status value from whichever source this row came from — ONLINE and MANUAL use different (mostly, not entirely, overlapping) enums, see GET /all-orders description. */
             orderStatus: string;
             /** @description Raw payment status value from whichever source this row came from. */

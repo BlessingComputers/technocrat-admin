@@ -1,5 +1,7 @@
+import { useEffect, useRef } from "react";
 import {
   keepPreviousData,
+  type QueryClient,
   useMutation,
   useQuery,
   useQueryClient,
@@ -7,10 +9,12 @@ import {
 
 import { PRICE_AGE_QUERY_KEY } from "@/lib/utils/price-age";
 import { fxService } from "./fx.service";
-import type { FxLinkInput } from "../types/fx";
+import type { FxLinkInput, FxSettingsInput, FxStatus } from "../types/fx";
+import { isBusyStatus } from "../utils/fx-controls";
 
 export const fxKeys = {
   all: ["fx"] as const,
+  status: () => [...fxKeys.all, "status"] as const,
   coverage: () => [...fxKeys.all, "coverage"] as const,
   history: (page: number) => [...fxKeys.all, "history", page] as const,
   standingLinks: () => [...fxKeys.all, "standing-links"] as const,
@@ -34,11 +38,114 @@ export function useFxCoverage() {
   });
 }
 
+/** How often the page asks again while a run is queued or applying. */
+const BUSY_POLL_MS = 3_000;
+
 export function useFxHistory(page: number) {
   return useQuery({
     queryKey: fxKeys.history(page),
     queryFn: () => fxService.getHistory(page),
     placeholderData: keepPreviousData,
+    refetchInterval: (query) =>
+      query.state.data?.data.some((log) => isBusyStatus(log.status)) ? BUSY_POLL_MS : false,
+  });
+}
+
+export function useFxStatus() {
+  return useQuery({
+    queryKey: fxKeys.status(),
+    queryFn: () => fxService.getStatus(),
+  });
+}
+
+/**
+ * True while the newest history page has a queued or applying run. When a
+ * run ends, refreshes the rate card and every price list, because prices may
+ * have moved.
+ */
+export function useFxRunWatcher(): boolean {
+  const queryClient = useQueryClient();
+  const { data } = useFxHistory(1);
+  const busy = !!data?.data.some((log) => isBusyStatus(log.status));
+  const wasBusy = useRef(busy);
+  useEffect(() => {
+    if (wasBusy.current && !busy) {
+      queryClient.invalidateQueries({ queryKey: fxKeys.status() });
+      queryClient.invalidateQueries({ queryKey: PRICE_AGE_QUERY_KEY });
+      for (const key of LINKED_LIST_KEYS) {
+        queryClient.invalidateQueries({ queryKey: key });
+      }
+    }
+    wasBusy.current = busy;
+  }, [busy, queryClient]);
+  return busy;
+}
+
+/**
+ * Check, apply, rollback and approve answer 202 before the worker starts, so
+ * the new history row can come a few seconds later. Ask now and twice more;
+ * once a busy row shows, `useFxHistory` polls by itself.
+ */
+const FOLLOW_UP_MS = [2_500, 8_000] as const;
+
+function refreshFx(queryClient: QueryClient, followUp = false) {
+  const run = () => {
+    queryClient.invalidateQueries({ queryKey: fxKeys.status() });
+    queryClient.invalidateQueries({ queryKey: [...fxKeys.all, "history"] });
+  };
+  run();
+  if (followUp) for (const ms of FOLLOW_UP_MS) setTimeout(run, ms);
+}
+
+/** POST, so a mutation: nothing is cached, and each click asks again. */
+export function useFxPreview() {
+  return useMutation({
+    mutationFn: (officialRate: number) => fxService.preview(officialRate),
+  });
+}
+
+export function useUpdateFxSettings() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: FxSettingsInput) => fxService.updateSettings(input),
+    onSuccess: (settings) => {
+      queryClient.setQueryData<FxStatus>(fxKeys.status(), (old) => (old ? { ...old, settings } : old));
+      refreshFx(queryClient);
+    },
+  });
+}
+
+export function useFxCheckNow() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => fxService.checkNow(),
+    onSuccess: () => refreshFx(queryClient, true),
+  });
+}
+
+export function useFxApplyRate() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (officialRate: number) => fxService.applyRate(officialRate),
+    onSuccess: () => refreshFx(queryClient, true),
+  });
+}
+
+export function useFxRollback() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => fxService.rollback(),
+    onSuccess: () => refreshFx(queryClient, true),
+  });
+}
+
+export function useFxDecideLog() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ logId, approve }: { logId: string; approve: boolean }) =>
+      approve ? fxService.approve(logId) : fxService.reject(logId),
+    // Refresh on an error too: a 400 means someone else decided first.
+    onSettled: (_data, _error, { approve }) => refreshFx(queryClient, approve),
   });
 }
 

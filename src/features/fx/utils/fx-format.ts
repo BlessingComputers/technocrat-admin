@@ -30,6 +30,8 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   APPLYING: { label: "Applying", tone: "info" },
   APPLIED: { label: "Applied", tone: "success" },
   INITIALIZED: { label: "Set up", tone: "success" },
+  // An emergency rate on a selection (PR #384). The shop rate did not move.
+  APPLIED_SCOPED: { label: "Applied to selection", tone: "success" },
   SKIPPED: { label: "Skipped", tone: "muted" },
   HELD: { label: "Held", tone: "warning" },
   REJECTED: { label: "Rejected", tone: "muted" },
@@ -67,6 +69,20 @@ export function logDetail(log: FxLog): string | null {
   }
   if (log.status === "FAILED" && log.errorMessage) return log.errorMessage;
   return reason ? `${capitalise(reason)}.` : null;
+}
+
+/**
+ * The count beside a log row. A set-up run gives items their dollar prices
+ * and moves no price, so it must not say "prices changed".
+ */
+export function logCountLabel(log: Pick<FxLog, "status" | "variantsUpdated">): string | null {
+  const n = log.variantsUpdated;
+  if (!(n > 0)) return null;
+  const count = n.toLocaleString("en-GB");
+  if (log.status === "INITIALIZED") {
+    return `${count} ${n === 1 ? "dollar price" : "dollar prices"} set, no price changed`;
+  }
+  return `${count} ${n === 1 ? "price" : "prices"} changed`;
 }
 
 function capitalise(s: string): string {

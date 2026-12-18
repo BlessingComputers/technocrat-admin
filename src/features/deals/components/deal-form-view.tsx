@@ -30,13 +30,15 @@ import {
   dealErrorMessage,
   describeDealEditOutcome,
   describeDealEditPlan,
-  duplicateTargetIndex,
+  describeDuplicateTargets,
+  duplicateTargetMap,
   planDealEdit,
   planMovesNoPrice,
 } from "../utils/deal-edit";
 import { fromDealTimeInput, toDealTimeInput } from "../utils/deal-timing";
 import {
   DealTargetRow,
+  dealTargetAnchor,
   draftToTarget,
   emptyTargetDraft,
   targetToDraft,
@@ -109,6 +111,18 @@ export function DealFormView({ deal }: { deal?: DealDetail } = {}) {
     [targets, sharedDiscount, uniformDiscount],
   );
 
+  // Live, not only on save: picking an item another row already has shows
+  // at once, and a 100-row deal shows every repeat together.
+  const repeats = useMemo(() => duplicateTargetMap(payloadTargets), [payloadTargets]);
+
+  // Keeps the first row of each scope. The scope is unchanged, so on a
+  // running deal this moves no price unless the rows had different discounts.
+  const removeRepeats = () =>
+    setTargets((rows) => {
+      const drop = duplicateTargetMap(rows.map((r) => draftToTarget(r, null)));
+      return rows.filter((_, i) => !drop.has(i));
+    });
+
   const updateTarget = (uid: string, next: DealTargetDraft) =>
     setTargets((rows) => rows.map((r) => (r.uid === uid ? next : r)));
 
@@ -148,14 +162,15 @@ export function DealFormView({ deal }: { deal?: DealDetail } = {}) {
       return;
     }
 
-    const dup =duplicateTargetIndex(payloadTargets);
-    if (dup !== -1) {
-      setError(
-        `Target ${dup + 1} covers exactly what an earlier target covers. Remove one of them.`,
-      );
+    // The repeats banner already says what is wrong; take staff to the row.
+    setError(null);
+    const firstRepeat = repeats.keys().next();
+    if (!firstRepeat.done) {
+      document
+        .getElementById(dealTargetAnchor(firstRepeat.value))
+        ?.scrollIntoView({ block: "center" });
       return;
     }
-    setError(null);
 
     if (!deal) {
       const promise = createDeal.mutateAsync({
@@ -397,6 +412,7 @@ export function DealFormView({ deal }: { deal?: DealDetail } = {}) {
                 onChange={(next) => updateTarget(draft.uid, next)}
                 onRemove={() => removeTarget(draft.uid)}
                 canRemove={targets.length > 1}
+                repeatOf={repeats.get(index)}
                 uniformDiscount={uniformDiscount}
                 sharedDiscount={sharedDiscount}
               />
@@ -417,6 +433,27 @@ export function DealFormView({ deal }: { deal?: DealDetail } = {}) {
             Add another target
           </Button>
         </Card>
+
+        {repeats.size > 0 && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4"
+          >
+            <p className="min-w-0 flex-1 text-sm font-medium text-destructive-ink">
+              {describeDuplicateTargets(repeats, payloadTargets)}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={removeRepeats}
+              title="Keeps the first row of each"
+              className="h-9 shrink-0 rounded-lg font-medium"
+            >
+              <AppIcon icon="solar:trash-bin-trash-linear" className="mr-2 size-4" />
+              {repeats.size === 1 ? "Remove the repeat" : `Remove ${repeats.size} repeats`}
+            </Button>
+          </div>
+        )}
 
         {error && (
           <p className="text-sm font-medium text-destructive-ink">{error}</p>

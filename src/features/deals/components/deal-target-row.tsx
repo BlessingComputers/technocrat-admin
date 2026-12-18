@@ -143,12 +143,19 @@ export function draftToTarget(
       };
 }
 
+/** The DOM id of row `index`, so the form can scroll to it. */
+export function dealTargetAnchor(index: number): string {
+  return `deal-target-${index + 1}`;
+}
+
 interface DealTargetRowProps {
   index: number;
   draft: DealTargetDraft;
   onChange: (next: DealTargetDraft) => void;
   onRemove: () => void;
   canRemove: boolean;
+  /** Index of the earlier row with this exact scope, when this row repeats it. */
+  repeatOf?: number;
   /** True while one discount covers every row — hides the per-row input. */
   uniformDiscount: boolean;
   /** The shared magnitude, shown read-only when `uniformDiscount`. */
@@ -161,6 +168,7 @@ export function DealTargetRow({
   onChange,
   onRemove,
   canRemove,
+  repeatOf,
   uniformDiscount,
   sharedDiscount,
 }: DealTargetRowProps) {
@@ -218,7 +226,13 @@ export function DealTargetRow({
   const clash = useTargetClash(target);
 
   return (
-    <div className="rounded-lg border border-border bg-muted/[0.06] p-4 space-y-4">
+    <div
+      id={dealTargetAnchor(index)}
+      className={cn(
+        "scroll-mt-24 rounded-lg border bg-muted/[0.06] p-4 space-y-4",
+        repeatOf === undefined ? "border-border" : "border-destructive/60",
+      )}
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <span className="font-mono text-xs font-semibold text-muted-foreground">
@@ -356,6 +370,13 @@ export function DealTargetRow({
             }
           />
         </div>
+      )}
+
+      {repeatOf !== undefined && (
+        <p className="text-xs font-semibold text-destructive-ink">
+          Repeats target {repeatOf + 1}. A deal can list each item only once.
+          Remove this row or pick another item.
+        </p>
       )}
 
       {clash && <ClashNotice rule={clash} />}

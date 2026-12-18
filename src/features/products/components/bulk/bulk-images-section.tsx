@@ -9,6 +9,12 @@ import { Badge } from "@/components/ui/badge";
 import { AppIcon } from "@/components/shared/app-icon";
 import { cn } from "@/lib/utils/cn";
 import { convertToUploadableImage } from "@/lib/utils/convert-image";
+import {
+  isSmallProductImage,
+  naturalSizeOf,
+  type ImageSize,
+} from "../../utils/image-size";
+import { SmallImageBadge, SmallImagesNote } from "../small-image-warning";
 import { newBulkImage, type BulkImage } from "./bulk-helpers";
 
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"];
@@ -41,6 +47,11 @@ export function BulkImagesSection({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isConverting, setIsConverting] = useState(false);
+  // Pixel sizes, keyed by image id, read as each preview loads.
+  const [imageSizes, setImageSizes] = useState<Record<string, ImageSize>>({});
+  const smallCount = images.filter((img) =>
+    isSmallProductImage(imageSizes[img.id]),
+  ).length;
 
   const addFiles = async (fileList: FileList | File[]) => {
     const accepted = Array.from(fileList).filter((file) => {
@@ -171,6 +182,8 @@ export function BulkImagesSection({
         }}
       />
 
+      {smallCount > 0 && <SmallImagesNote count={smallCount} />}
+
       {/* Attached images */}
       {images.map((img) => (
         <div
@@ -186,6 +199,10 @@ export function BulkImagesSection({
             <img
               src={img.uploaded?.url || img.preview}
               alt={img.altText || img.file?.name || "Product image"}
+              onLoad={(e) => {
+                const size = naturalSizeOf(e.currentTarget);
+                setImageSizes((prev) => ({ ...prev, [img.id]: size }));
+              }}
               className="size-full object-cover"
             />
           </div>
@@ -196,6 +213,10 @@ export function BulkImagesSection({
                 {img.file?.name ?? img.key}
               </p>
               <div className="flex shrink-0 items-center gap-1.5">
+                <SmallImageBadge
+                  size={imageSizes[img.id]}
+                  className="static"
+                />
                 {img.isPrimary && <Badge variant="warning">Primary</Badge>}
                 {img.uploaded && <Badge variant="success">Uploaded</Badge>}
                 {img.file && (

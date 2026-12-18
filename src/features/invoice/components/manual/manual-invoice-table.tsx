@@ -5,15 +5,17 @@ import { formatPrice } from "@/lib/utils/format";
 import { cn } from "@/lib/utils/cn";
 import { InvoiceTableSkeleton } from "../invoice-skeletons";
 import { InvoiceEmptyState } from "../invoice-empty-state";
-import { formatInvoiceDate, invoiceStatusMeta } from "../../utils/invoice-utils";
-import type {
-  InvoiceStatus,
-  ManualInvoiceListItem,
-} from "../../types/invoice";
+import {
+  formatInvoiceDate,
+  manualInvoiceStatusMeta,
+} from "../../utils/invoice-utils";
+import type { ManualInvoiceListItem } from "../../types/invoice";
 
 interface ManualInvoiceTableProps {
   invoices: ManualInvoiceListItem[];
   isLoading: boolean;
+  /** Shown when the list is empty. Defaults to "No manual invoices yet". */
+  emptyMessage?: string;
 }
 
 const HEADERS = [
@@ -29,12 +31,13 @@ const HEADERS = [
 export function ManualInvoiceTable({
   invoices,
   isLoading,
+  emptyMessage = "No manual invoices yet",
 }: ManualInvoiceTableProps) {
   const router = useRouter();
 
   if (isLoading) return <InvoiceTableSkeleton />;
   if (invoices.length === 0) {
-    return <InvoiceEmptyState message="No manual invoices yet" />;
+    return <InvoiceEmptyState message={emptyMessage} />;
   }
 
   return (
@@ -54,7 +57,7 @@ export function ManualInvoiceTable({
         </thead>
         <tbody>
           {invoices.map((inv) => {
-            const meta = invoiceStatusMeta(inv.status as InvoiceStatus);
+            const meta = manualInvoiceStatusMeta(inv.status);
             return (
               <tr
                 key={inv.manualInvoiceId}
@@ -71,6 +74,11 @@ export function ManualInvoiceTable({
                 </td>
                 <td className="px-6 py-4 text-sm text-foreground">
                   {inv.customerName || "—"}
+                  {inv.companyName && (
+                    <span className="block text-xs text-muted-foreground">
+                      {inv.companyName}
+                    </span>
+                  )}
                 </td>
                 <td className="px-6 py-4">
                   <span className="inline-flex items-center justify-center rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary-ink">

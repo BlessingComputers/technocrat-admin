@@ -8,7 +8,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DataPagination } from "@/components/shared/data-pagination";
 
 import { useFxHistory } from "../api/fx.queries";
-import { formatChange, formatRate, logDetail, statusMeta } from "../utils/fx-format";
+import { FxDecideButtons } from "./fx-approval";
+import {
+  formatChange,
+  formatRate,
+  logCountLabel,
+  logDetail,
+  statusMeta,
+} from "../utils/fx-format";
 
 const LIMIT = 20;
 
@@ -17,7 +24,7 @@ const LIMIT = 20;
  * rows are scheduled checks while auto-update is off: nothing was repriced,
  * and the row says what the rules would have done.
  */
-export function FxHistory() {
+export function FxHistory({ canAct = false }: { canAct?: boolean }) {
   const [page, setPage] = useState(1);
   const { data, isLoading, isError } = useFxHistory(page);
   const logs = data?.data ?? [];
@@ -50,6 +57,7 @@ export function FxHistory() {
             {logs.map((log) => {
               const status = statusMeta(log.status);
               const detail = logDetail(log);
+              const count = logCountLabel(log);
               return (
                 <li key={log.id} className="space-y-1 px-4 py-3">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -60,11 +68,7 @@ export function FxHistory() {
                     <span className="text-xs tabular-nums text-muted-foreground">
                       {formatChange(log.rateChangePercent)}
                     </span>
-                    {log.variantsUpdated > 0 && (
-                      <span className="text-xs text-muted-foreground">
-                        {log.variantsUpdated.toLocaleString("en-GB")} prices changed
-                      </span>
-                    )}
+                    {count && <span className="text-xs text-muted-foreground">{count}</span>}
                     <time
                       dateTime={log.triggeredAt}
                       className="ml-auto text-xs tabular-nums text-muted-foreground"
@@ -78,6 +82,11 @@ export function FxHistory() {
                     </time>
                   </div>
                   {detail && <p className="text-xs text-muted-foreground">{detail}</p>}
+                  {canAct && log.status === "PENDING_APPROVAL" && (
+                    <div className="pt-1">
+                      <FxDecideButtons log={log} size="xs" />
+                    </div>
+                  )}
                 </li>
               );
             })}

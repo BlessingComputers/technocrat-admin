@@ -27,9 +27,10 @@ export function CreatingManualInvoicesDoc() {
           and takes the goods.
         </p>
         <p>
-          You&apos;re not asking for money here. You&apos;re <b>recording money
-          already collected</b>, so the sale shows up in the shop&apos;s books and
-          the customer has a proper receipt.
+          Usually you&apos;re <b>recording money already collected</b>, so the
+          sale shows up in the shop&apos;s books and the customer has a proper
+          receipt. If the customer will pay later, choose <b>Not paid yet</b>{" "}
+          and mark the invoice paid when the money comes in.
         </p>
         <Path items={["Sidebar", "Invoices", "Create Invoice"]} />
       </Section>
@@ -140,7 +141,7 @@ export function CreatingManualInvoicesDoc() {
             },
             {
               title: "Record how they paid",
-              body: "Pick the payment method, and add a reference if there is one (a transfer reference or POS slip number). Pick the sales channel.",
+              body: "Choose Paid or Not paid yet. For Paid, pick the payment method, and add a reference if there is one (a transfer reference or POS slip number). Pick the sales channel.",
             },
             {
               title: "Add a note if anything needs explaining",
@@ -260,8 +261,15 @@ export function CreatingManualInvoicesDoc() {
         subtitle="What the finished invoice does and doesn't allow."
       >
         <p>
-          A manual invoice is created as <b>Paid</b> — the money is already in.
-          You&apos;ll find it back under <b>Invoices</b> on the <b>Manual</b> tab.
+          A manual invoice is created as <b>Paid</b>, or as <b>Unpaid</b> when
+          you chose Not paid yet. You&apos;ll find it back under{" "}
+          <b>Invoices</b> on the <b>Manual</b> tab.
+        </p>
+        <p>
+          When the customer pays an unpaid invoice, open it and click{" "}
+          <b>Mark as paid</b>. Record the method, the reference, and the day the
+          money came in. You need the permission to approve invoices, the same
+          one that cancels them.
         </p>
         <Path items={["Invoices", "Manual tab"]} />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">

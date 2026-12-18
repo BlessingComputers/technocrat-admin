@@ -20,12 +20,15 @@ export function CountdownConfirmButton({
   disabled,
   durationMs = 5000,
   className,
+  words = { counting: "Saving", plain: "Saves" },
 }: {
   onConfirm: () => void;
   children: ReactNode;
   disabled?: boolean;
   durationMs?: number;
   className?: string;
+  /** The verb in the countdown: "Applying in 3s", "Applies 5 seconds after…". */
+  words?: { counting: string; plain: string };
 }) {
   const totalSeconds = Math.ceil(durationMs / 1000);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
@@ -82,7 +85,7 @@ export function CountdownConfirmButton({
         />
         {counting ? (
           <span className="tabular-nums">
-            Saving in {secondsLeft}s · click to cancel
+            {words.counting} in {secondsLeft}s · click to cancel
           </span>
         ) : (
           children
@@ -90,8 +93,8 @@ export function CountdownConfirmButton({
       </Button>
       <span id={hintId} className="sr-only" aria-live="polite">
         {counting
-          ? `Saving in ${totalSeconds} seconds. Press again to cancel.`
-          : `Saves ${totalSeconds} seconds after you press it. Press again to cancel.`}
+          ? `${words.counting} in ${totalSeconds} seconds. Press again to cancel.`
+          : `${words.plain} ${totalSeconds} seconds after you press it. Press again to cancel.`}
       </span>
     </>
   );

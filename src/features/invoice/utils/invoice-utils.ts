@@ -4,7 +4,12 @@
  * categorical `info` (sky) and `outsourced` (violet) tones follow the same raw
  * Tailwind-color pattern already used for `info` in the orders feature.
  */
-import type { InvoiceStatus, InvoiceType } from "../types/invoice";
+import { ApiError } from "@/lib/api/error";
+import type {
+  InvoiceStatus,
+  InvoiceType,
+  ManualInvoiceStatus,
+} from "../types/invoice";
 
 type Tone = "success" | "info" | "violet" | "warning" | "danger" | "muted";
 
@@ -42,6 +47,46 @@ export function invoiceStatusMeta(
     meta = { label: "Pending review", tone: "warning" };
   }
   return { ...meta, className: TONE_CLASSES[meta.tone] };
+}
+
+/**
+ * Manual invoices have their own statuses. `PENDING` reads "Unpaid": it is an
+ * invoice the customer has not paid yet, not one waiting for staff review.
+ */
+const MANUAL_STATUS_META: Record<ManualInvoiceStatus, { label: string; tone: Tone }> = {
+  PENDING: { label: "Unpaid", tone: "warning" },
+  PAID: { label: "Paid", tone: "success" },
+  CANCELLED: { label: "Cancelled", tone: "muted" },
+};
+
+export function manualInvoiceStatusMeta(status: string): {
+  label: string;
+  tone: Tone;
+  className: string;
+} {
+  const meta = MANUAL_STATUS_META[status as ManualInvoiceStatus] ?? {
+    label: status,
+    tone: "muted" as Tone,
+  };
+  return { ...meta, className: TONE_CLASSES[meta.tone] };
+}
+
+/** The manual-list status filter. The backend refuses any other value (400). */
+export const MANUAL_STATUS_OPTIONS: { value: ManualInvoiceStatus; label: string }[] = [
+  { value: "PENDING", label: "Unpaid" },
+  { value: "PAID", label: "Paid" },
+  { value: "CANCELLED", label: "Cancelled" },
+];
+
+/** Plain words for the two 409s of `mark-paid`; null for anything else. */
+export function markPaidErrorMessage(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const code = (error.data as { code?: unknown } | null)?.code;
+  if (code === "ALREADY_PAID") return "This invoice is already marked as paid.";
+  if (code === "INVOICE_CANCELLED") {
+    return "This invoice was cancelled, so it cannot be marked as paid.";
+  }
+  return null;
 }
 
 export function invoiceStatusClasses(

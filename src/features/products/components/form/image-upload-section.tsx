@@ -16,6 +16,12 @@ import {
   useReorderProductImages,
 } from "../../api/products.queries";
 import type { NewProductImage, ProductImage } from "../../types/products";
+import {
+  isSmallProductImage,
+  naturalSizeOf,
+  type ImageSize,
+} from "../../utils/image-size";
+import { SmallImageBadge, SmallImagesNote } from "../small-image-warning";
 import { MetaLabel } from "@/components/shared/meta-label";
 
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"];
@@ -71,6 +77,13 @@ export function ImageUploadSection({
     null,
   );
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Pixel sizes, keyed by image or pending-file id, read as each preview loads.
+  const [imageSizes, setImageSizes] = useState<Record<string, ImageSize>>({});
+  const recordSize =
+    (id: string) => (e: React.SyntheticEvent<HTMLImageElement>) => {
+      const size = naturalSizeOf(e.currentTarget);
+      setImageSizes((prev) => ({ ...prev, [id]: size }));
+    };
 
   // Revoke object URLs on unmount to avoid leaks. Tracked through a ref, not an
   // effect dependency: depending on `pendingFiles` would run the cleanup on
@@ -256,6 +269,10 @@ export function ImageUploadSection({
     : [];
   const busy =
     deleteImage.isPending || setPrimary.isPending || reorderImages.isPending;
+  const smallCount = [
+    ...sortedImages.map((img) => img.id),
+    ...pendingFiles.map((pf) => pf.id),
+  ].filter((id) => isSmallProductImage(imageSizes[id])).length;
 
   return (
     <div className="space-y-6 pt-6 border-t border-border">
@@ -269,6 +286,8 @@ export function ImageUploadSection({
             : "Upload, reorder, and choose the primary image"}
         </p>
       </div>
+
+      {smallCount > 0 && <SmallImagesNote count={smallCount} />}
 
       {/* Existing images */}
       {sortedImages.length > 0 && (
@@ -298,8 +317,10 @@ export function ImageUploadSection({
                   <img
                     src={img.url}
                     alt={productName}
+                    onLoad={recordSize(img.id)}
                     className="w-full h-full object-cover transition-transform group-hover:scale-105 pointer-events-none"
                   />
+                  <SmallImageBadge size={imageSizes[img.id]} />
                   {isVisuallyPrimary && (
                     <Badge className="absolute top-2 left-2 z-10 text-xs h-5 gap-1">
                       <AppIcon icon="solar:check-circle-bold" className="size-2.5" />
@@ -466,8 +487,10 @@ export function ImageUploadSection({
                 <img
                   src={pf.previewUrl}
                   alt={pf.file.name}
+                  onLoad={recordSize(pf.id)}
                   className="w-full h-full object-cover pointer-events-none"
                 />
+                <SmallImageBadge size={imageSizes[pf.id]} />
                 {status && status !== "queued" && (
                   <div className="absolute inset-0 z-20 flex items-center justify-center bg-background/70">
                     <AppIcon

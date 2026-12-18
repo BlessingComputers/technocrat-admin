@@ -8,24 +8,22 @@ import { AppIcon } from "@/components/shared/app-icon";
 import { ConfirmModal } from "@/components/shared/confirm-modal";
 import { cn } from "@/lib/utils/cn";
 import { formatPrice } from "@/lib/utils/format";
+import { usePermissions } from "@/lib/auth/use-permissions";
 import {
   useCancelManualInvoice,
   useManualInvoiceDetail,
 } from "../../api/invoice.queries";
 import { ManualInvoiceDetailSkeleton } from "./manual-invoice-detail-skeleton";
+import { MarkPaidDialog } from "./mark-paid-dialog";
 import { DownloadInvoiceButton } from "../download-invoice-button";
 import { manualInvoicePdfData } from "../../utils/invoice-pdf";
 import { MetaLabel } from "@/components/shared/meta-label";
 import {
   customerName,
   formatInvoiceDate,
-  invoiceStatusMeta,
+  manualInvoiceStatusMeta,
 } from "../../utils/invoice-utils";
-import type {
-  InvoiceStatus,
-  ManualInvoice,
-  ManualInvoiceLineItem,
-} from "../../types/invoice";
+import type { ManualInvoice, ManualInvoiceLineItem } from "../../types/invoice";
 
 interface ManualInvoiceDetailViewProps {
   manualInvoiceId: string;
@@ -48,6 +46,10 @@ function detailCustomerName(invoice: ManualInvoice): string {
   const name = `${c?.firstName ?? ""} ${c?.lastName ?? ""}`.trim();
   if (name) return name;
   return invoice.customerName || customerName(c);
+}
+
+function detailCompanyName(invoice: ManualInvoice): string | undefined {
+  return detailCustomer(invoice)?.companyName || invoice.companyName || undefined;
 }
 
 function detailCustomerEmail(invoice: ManualInvoice): string | undefined {
@@ -84,12 +86,26 @@ export function ManualInvoiceDetailView({
   const { data: invoice, isLoading } = useManualInvoiceDetail(manualInvoiceId);
   const cancelMutation = useCancelManualInvoice();
   const [isCancelOpen, setCancelOpen] = useState(false);
+  // Bumped on every open, so the dialog remounts with an empty form.
+  const [markPaidKey, setMarkPaidKey] = useState(0);
+  const [isMarkPaidOpen, setMarkPaidOpen] = useState(false);
+  const { can } = usePermissions();
 
   if (isLoading) return <ManualInvoiceDetailSkeleton />;
   if (!invoice) return <ManualInvoiceNotFound />;
 
-  const meta = invoiceStatusMeta(invoice.status as InvoiceStatus);
+  const meta = manualInvoiceStatusMeta(invoice.status);
   const isCancelled = invoice.status === "CANCELLED";
+  const isUnpaid = invoice.status === "PENDING";
+  // The backend gates mark-paid on invoices:approve, as it does cancel. UX
+  // only: the 403 stays the authority.
+  const canMarkPaid = isUnpaid && can("invoices:approve");
+  const invoiceLabel = invoice.invoiceNumber || invoice.manualInvoiceId;
+
+  const openMarkPaid = () => {
+    setMarkPaidKey((k) => k + 1);
+    setMarkPaidOpen(true);
+  };
 
   return (
     <div className="space-y-6 pb-24">
@@ -141,8 +157,18 @@ export function ManualInvoiceDetailView({
           {/* Right */}
           <div className="space-y-4">
             <InlineDetail label="Payment method">
-              {invoice.paymentMethod ?? "—"}
+              {invoice.paymentMethod ?? (isUnpaid ? "Not paid yet" : "—")}
             </InlineDetail>
+            {invoice.paymentReference && (
+              <InlineDetail label="Reference">
+                {invoice.paymentReference}
+              </InlineDetail>
+            )}
+            {invoice.paidAt && !isUnpaid && (
+              <InlineDetail label="Paid on">
+                {formatInvoiceDate(invoice.paidAt)}
+              </InlineDetail>
+            )}
             <InlineDetail label="Sales Channel">
               {invoice.saleChannel ?? "—"}
             </InlineDetail>
@@ -180,6 +206,15 @@ export function ManualInvoiceDetailView({
             Customer Information
           </h3>
           <div className="space-y-2 text-sm text-muted-foreground">
+            {detailCompanyName(invoice) && (
+              <p className="flex items-center gap-2 font-semibold text-foreground">
+                <AppIcon
+                  icon="solar:buildings-3-linear"
+                  className="h-4 w-4 shrink-0"
+                />
+                {detailCompanyName(invoice)}
+              </p>
+            )}
             <p className="flex items-center gap-2 font-semibold text-foreground">
               <AppIcon icon="solar:user-linear" className="h-4 w-4 shrink-0" />
               {detailCustomerName(invoice)}
@@ -260,7 +295,7 @@ export function ManualInvoiceDetailView({
       </Card>
 
       {!isCancelled && (
-        <div className="flex justify-center pt-4">
+        <div className="flex flex-col-reverse items-center justify-center gap-3 pt-4 sm:flex-row">
           <Button
             variant="destructive"
             onClick={() => setCancelOpen(true)}
@@ -268,7 +303,27 @@ export function ManualInvoiceDetailView({
           >
             Cancel Invoice
           </Button>
+          {canMarkPaid && (
+            <Button
+              onClick={openMarkPaid}
+              className="h-12 rounded-lg bg-primary px-12 font-medium text-primary-foreground"
+            >
+              <AppIcon icon="solar:check-circle-linear" className="mr-2 h-4 w-4" />
+              Mark as paid
+            </Button>
+          )}
         </div>
+      )}
+
+      {isUnpaid && (
+        <MarkPaidDialog
+          key={markPaidKey}
+          isOpen={isMarkPaidOpen}
+          onOpenChange={setMarkPaidOpen}
+          manualInvoiceId={manualInvoiceId}
+          invoiceLabel={invoiceLabel}
+          totalAmount={invoice.totalAmount}
+        />
       )}
 
       <ConfirmModal

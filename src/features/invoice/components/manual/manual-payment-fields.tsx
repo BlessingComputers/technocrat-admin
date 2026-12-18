@@ -10,8 +10,13 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { AppIcon } from "@/components/shared/app-icon";
+import { ChoiceCardGroup } from "@/components/shared/choice-card";
 import { ManualField } from "./manual-field";
-import type { ManualInvoiceFormState } from "../../schemas/manual-invoice";
+import {
+  MANUAL_PAYMENT_METHODS,
+  type ManualInvoiceCreateStatus,
+  type ManualInvoiceFormState,
+} from "../../schemas/manual-invoice";
 import { MetaLabel } from "@/components/shared/meta-label";
 
 interface ManualPaymentFieldsProps {
@@ -21,7 +26,23 @@ interface ManualPaymentFieldsProps {
   issuedByName: string;
 }
 
-const PAYMENT_METHODS = ["Cash", "Bank Transfer", "POS", "Card", "Cheque"];
+const PAYMENT_STATUS_OPTIONS: readonly {
+  value: ManualInvoiceCreateStatus;
+  title: string;
+  detail: string;
+}[] = [
+  {
+    value: "PAID",
+    title: "Paid",
+    detail: "The customer has paid. Record how.",
+  },
+  {
+    value: "PENDING",
+    title: "Not paid yet",
+    detail: "Issue it unpaid. Mark it paid when the money comes in.",
+  },
+];
+
 const SALE_CHANNELS = ["Walk in", "Phone", "WhatsApp", "Social Media", "Other"];
 
 export function ManualPaymentFields({
@@ -29,39 +50,52 @@ export function ManualPaymentFields({
   onChange,
   issuedByName,
 }: ManualPaymentFieldsProps) {
+  const isPaid = form.status === "PAID";
   return (
     <section className="space-y-5">
       <h3 className="text-sm font-semibold text-foreground">Payment &amp; Audit</h3>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="space-y-2">
-          <Label className="text-xs font-medium text-muted-foreground ml-1">
-            Payment method <span className="text-destructive-ink">*</span>
-          </Label>
-          <Select
-            value={form.paymentMethod}
-            onValueChange={(v) => onChange({ paymentMethod: v })}
-          >
-            <SelectTrigger className="h-11 w-full rounded-lg bg-muted/50 border-border font-semibold">
-              <SelectValue placeholder="Select method" />
-            </SelectTrigger>
-            <SelectContent>
-              {PAYMENT_METHODS.map((m) => (
-                <SelectItem key={m} value={m}>
-                  {m}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+      <ChoiceCardGroup
+        label="Payment status"
+        value={form.status}
+        onChange={(status) => onChange({ status })}
+        options={PAYMENT_STATUS_OPTIONS}
+        className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+      />
 
-        <ManualField
-          label="Payment reference"
-          optional
-          placeholder="—"
-          value={form.paymentReference}
-          onChange={(v) => onChange({ paymentReference: v })}
-        />
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {isPaid && (
+          <div className="space-y-2">
+            <Label className="text-xs font-medium text-muted-foreground ml-1">
+              Payment method <span className="text-destructive-ink">*</span>
+            </Label>
+            <Select
+              value={form.paymentMethod}
+              onValueChange={(v) => onChange({ paymentMethod: v })}
+            >
+              <SelectTrigger className="h-11 w-full rounded-lg bg-muted/50 border-border font-semibold">
+                <SelectValue placeholder="Select method" />
+              </SelectTrigger>
+              <SelectContent>
+                {MANUAL_PAYMENT_METHODS.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {m}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+
+        {isPaid && (
+          <ManualField
+            label="Payment reference"
+            optional
+            placeholder="—"
+            value={form.paymentReference}
+            onChange={(v) => onChange({ paymentReference: v })}
+          />
+        )}
 
         <div className="space-y-2">
           <Label className="text-xs font-medium text-muted-foreground ml-1">

@@ -144,8 +144,9 @@ export function CreateManualInvoiceView() {
           Create Invoice
         </h1>
         <p className="text-sm font-medium text-muted-foreground">
-          Record an offline sale where payment was already collected. If the
-          customer pays later, download a pro forma invoice instead. It is
+          Record an offline sale. If the customer pays later, choose
+          &ldquo;Not paid yet&rdquo; and mark the invoice paid when the money
+          comes in. For a quote, download a pro forma invoice instead. It is
           valid for {PROFORMA_VALID_DAYS} days and is not saved.
         </p>
       </div>
@@ -211,7 +212,11 @@ export function CreateManualInvoiceView() {
               disabled={createMutation.isPending}
               className="h-12 rounded-lg bg-primary px-12 font-medium text-primary-foreground"
             >
-              {createMutation.isPending ? "Creating…" : "Create Invoice"}
+              {createMutation.isPending
+                ? "Creating…"
+                : form.status === "PENDING"
+                  ? "Create Unpaid Invoice"
+                  : "Create Invoice"}
             </Button>
           </div>
         </form>

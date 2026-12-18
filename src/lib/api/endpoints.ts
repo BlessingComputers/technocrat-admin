@@ -278,6 +278,8 @@ export const API_ENDPOINTS = {
         endpoint(`/v1/invoice/manual/${manualInvoiceId}`),
       cancel: (manualInvoiceId: string) =>
         endpoint(`/v1/invoice/manual/${manualInvoiceId}/cancel`),
+      markPaid: (manualInvoiceId: string) =>
+        endpoint(`/v1/invoice/manual/${manualInvoiceId}/mark-paid`),
     },
   },
   customerMgt: {
@@ -373,9 +375,17 @@ export const API_ENDPOINTS = {
     current: endpoint("/v1/policy/current"),
     versions: endpoint("/v1/policy/versions"),
   },
-  // Dollar pricing (FX, ask 45). Reads need `products:read`; `link` and the
-  // standing-link delete are SUPER_ADMIN only.
+  // Dollar pricing (FX, ask 45). Reads and `preview` need `products:read`;
+  // everything that changes a rate, a setting or a link is SUPER_ADMIN only.
   fx: {
+    status: endpoint("/v1/pricing/fx"),
+    settings: endpoint("/v1/pricing/fx/settings"),
+    check: endpoint("/v1/pricing/fx/check"),
+    preview: endpoint("/v1/pricing/fx/preview"),
+    apply: endpoint("/v1/pricing/fx/apply"),
+    rollback: endpoint("/v1/pricing/fx/rollback"),
+    approve: (logId: string) => endpoint(`/v1/pricing/fx/logs/${logId}/approve`),
+    reject: (logId: string) => endpoint(`/v1/pricing/fx/logs/${logId}/reject`),
     history: endpoint("/v1/pricing/fx/history"),
     link: endpoint("/v1/pricing/fx/link"),
     standingLinks: endpoint("/v1/pricing/fx/standing-links"),

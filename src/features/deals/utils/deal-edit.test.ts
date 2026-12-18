@@ -10,7 +10,8 @@ import {
 import {
   dealErrorMessage,
   describeDealEditOutcome,
-  duplicateTargetIndex,
+  describeDuplicateTargets,
+  duplicateTargetMap,
   isDealBusy,
   planDealEdit,
   planMovesNoPrice,
@@ -88,18 +89,60 @@ describe("planDealEdit", () => {
   });
 });
 
-describe("duplicateTargetIndex", () => {
+describe("duplicateTargetMap", () => {
   it("finds the second target on the same exact scope, whatever the percentage", () => {
-    expect(duplicateTargetIndex([p("a", -20), p("b", -20), p("a", -30)])).toBe(2);
+    expect(duplicateTargetMap([p("a", -20), p("b", -20), p("a", -30)])).toEqual(
+      new Map([[2, 0]]),
+    );
+  });
+
+  it("finds every repeat in one pass, each pointing at the first of its scope", () => {
+    expect(
+      duplicateTargetMap([p("a", -20), p("b", -20), p("a", -20), p("b", -20), p("a", -20)]),
+    ).toEqual(
+      new Map([
+        [2, 0],
+        [3, 1],
+        [4, 0],
+      ]),
+    );
   });
 
   it("keeps a product and a part with one id apart", () => {
     expect(
-      duplicateTargetIndex([
+      duplicateTargetMap([
         p("x", -20),
         { entityType: "part", partId: "x", markupPercentage: -20 },
-      ]),
-    ).toBe(-1);
+      ]).size,
+    ).toBe(0);
+  });
+
+  it("does not count empty rows as repeats", () => {
+    const empty: DealTarget = { entityType: "product", markupPercentage: -20 };
+    expect(duplicateTargetMap([empty, empty]).size).toBe(0);
+  });
+});
+
+describe("describeDuplicateTargets", () => {
+  it("names both rows and the item for one repeat", () => {
+    const targets = [p("a", -20), { ...p("a", -20), notes: "Internal SSD 128GB" }];
+    expect(describeDuplicateTargets(new Map([[1, 0]]), targets)).toBe(
+      "Targets 1 and 2 both put “Internal SSD 128GB” on sale. A deal can list each item only once. Remove one of the two.",
+    );
+  });
+
+  it("falls back to the scope when the repeat is a category or brand", () => {
+    const c: DealTarget = { entityType: "product", categoryId: "c1", markupPercentage: -20 };
+    expect(describeDuplicateTargets(new Map([[1, 0]]), [c, c])).toContain(
+      "both put the same category and brand on sale",
+    );
+  });
+
+  it("lists several repeats and counts the rest past eight", () => {
+    const repeats = new Map(Array.from({ length: 10 }, (_, i) => [i + 10, i] as [number, number]));
+    expect(describeDuplicateTargets(repeats, [])).toBe(
+      "10 targets repeat an earlier one (11 repeats 1, 12 repeats 2, 13 repeats 3, 14 repeats 4, 15 repeats 5, 16 repeats 6, 17 repeats 7, 18 repeats 8, and 2 more). A deal can list each item only once. Remove the repeats; the first of each stays.",
+    );
   });
 });
 

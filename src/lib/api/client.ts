@@ -34,6 +34,12 @@ interface RequestConfig {
    * (e.g. mutations whose useful info is the envelope's `message`). See ADR-0007.
    */
   raw?: boolean;
+  /**
+   * Statuses the caller expects and handles, so the failure is not logged.
+   * The error is still thrown. Use it only for a known, handled answer, e.g.
+   * a 404 from a route the backend has not shipped yet.
+   */
+  quietStatuses?: readonly number[];
 }
 
 interface ApiResponse<T = unknown> {
@@ -269,10 +275,12 @@ async function baseFetch<T = unknown>(
       // Non-401 failures bypass the refresh flow entirely — log them so a
       // production incident (403 block, 404 proxy path, 5xx) is visible
       // instead of presenting as a silent "unauthenticated" state.
-      console.error(
-        `[API] ${method} ${fullUrl} → ${response.status}`,
-        errData?.code ?? errData?.message ?? "",
-      );
+      if (!config?.quietStatuses?.includes(response.status)) {
+        console.error(
+          `[API] ${method} ${fullUrl} → ${response.status}`,
+          errData?.code ?? errData?.message ?? "",
+        );
+      }
 
       throw new ApiError(
         errData?.message || `Request failed with status ${response.status}`,
