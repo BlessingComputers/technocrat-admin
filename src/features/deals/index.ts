@@ -7,5 +7,6 @@ export { DealsWorkspace } from "./components/deals-workspace";
 // `/pricing/deals/new`: create a draft.
 export { DealFormView } from "./components/deal-form-view";
 
-// `/pricing/deals/[id]/edit`: edit a draft.
-export { DealEditView } from "./components/deal-edit-view";
+// `/pricing/deals/[id]/edit`: edit a draft or a running deal.
+// `/pricing/deals/new?from=<id>`: run a deal again as a new draft.
+export { DealCopyView, DealEditView } from "./components/deal-edit-view";

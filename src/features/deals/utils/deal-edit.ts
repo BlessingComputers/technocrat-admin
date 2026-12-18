@@ -174,7 +174,7 @@ export function dealErrorMessage(err: unknown, fallback: string): string {
     case "DEAL_NOT_DELETABLE":
       return "This deal is running or has ended, so it can't be deleted. To stop a running deal, end it.";
     case "DEAL_NOT_EDITABLE":
-      return "This deal has ended, so it can't be edited. Create a new deal to run it again.";
+      return "This deal has ended, so it can't be edited. Press Run again on the deal to copy it into a new draft.";
     default:
       return getErrorMessage(err, fallback);
   }
@@ -202,4 +202,12 @@ export function describeDealEditOutcome(outcome: DealEditOutcome): string {
     return "Saved, but the new end time or coupon rule did not reach the live prices. Save again to repair it.";
   }
   return done ? `Deal updated: ${done}. Prices changed now.` : "Deal updated. No price changed.";
+}
+
+/**
+ * Where "Run again" goes for a deal: the create form, filled from this one.
+ * An ENDED deal is terminal on the backend, so running it again is a new deal.
+ */
+export function runAgainHref(dealId: string): string {
+  return `/pricing/deals/new?from=${encodeURIComponent(dealId)}`;
 }
