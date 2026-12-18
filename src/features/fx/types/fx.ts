@@ -160,6 +160,15 @@ export interface FxRateRow {
   fetchedAt: string;
 }
 
+/** `official` or `miden`: the source a server prices from (`FX_RATE_SOURCE`). */
+export type FxRateSourceMode = "official" | "miden";
+
+/** The worker's last scheduled check. `rateSource` is null for an old held check. */
+export interface FxScheduledCheck {
+  rateSource: FxRateSourceMode | null;
+  at: string;
+}
+
 /** `GET /pricing/fx`. */
 export interface FxStatus {
   settings: FxSettings;
@@ -168,9 +177,18 @@ export interface FxStatus {
   sources: {
     openExchangeRates: boolean;
     exchangeRateApi: boolean;
-    /** FX_RATE_SOURCE=miden: prices follow Miden's sell rate. */
+    /** FX_RATE_SOURCE=miden on the API server: prices follow Miden's sell rate. */
     miden: boolean;
     midenMaxGapPercent: number;
+    /**
+     * The source the worker's last scheduled check used. Optional: backends
+     * before cc4a4b1 (#387) do not send it. Null before the first check.
+     */
+    scheduledCheck?: FxScheduledCheck | null;
+    /** True when the worker's scheduled check used another source than the API. */
+    sourceMismatch?: boolean;
+    /** The backend's own warning text when `sourceMismatch` is true. */
+    warning?: string | null;
   };
   /** The newest 4 rows, newest first. */
   latestRates: FxRateRow[];

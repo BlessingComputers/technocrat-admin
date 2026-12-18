@@ -4,6 +4,7 @@ import type {
   FxMover,
   FxPreview,
   FxRateRow,
+  FxRateSourceMode,
   FxRounding,
   FxSettings,
   FxSettingsInput,
@@ -69,12 +70,41 @@ export function latestFetch(rows: readonly FxRateRow[]): { fetchedAt: string; ro
   return { fetchedAt: newest, rows: rows.filter((r) => r.fetchedAt === newest) };
 }
 
+export const RATE_SOURCE_LABELS: Record<FxRateSourceMode, string> = {
+  miden: "Miden",
+  official: "the official rate",
+};
+
+/**
+ * The source the rate checks price from. The checks run in the worker, so the
+ * worker's last scheduled check wins; `sources.miden` is only the API's own
+ * setting. Older backends send no `scheduledCheck`, so fall back to it.
+ */
+export function checkRateSource(sources: FxStatus["sources"]): FxRateSourceMode {
+  return sources.scheduledCheck?.rateSource ?? (sources.miden ? "miden" : "official");
+}
+
+/**
+ * The two sources when the API and the worker read different rates
+ * (`FX_RATE_SOURCE` differs, backend #387), else null.
+ */
+export function rateSourceMismatch(
+  sources: FxStatus["sources"],
+): { checks: FxRateSourceMode; server: FxRateSourceMode } | null {
+  const checks = sources.scheduledCheck?.rateSource;
+  const server: FxRateSourceMode = sources.miden ? "miden" : "official";
+  if (!sources.sourceMismatch || !checks || checks === server) return null;
+  return { checks, server };
+}
+
 /**
  * The official rate to start the "Set the rate" form with: the rate the
  * scheduled check would use. In Miden mode that is Miden's sell rate;
- * otherwise Open Exchange Rates, then ExchangeRate-API.
+ * otherwise Open Exchange Rates, then ExchangeRate-API. Null when the API
+ * and the worker read different sources: then no source is safe to suggest.
  */
 export function suggestedOfficialRate(status: Pick<FxStatus, "latestRates" | "sources">): number | null {
+  if (rateSourceMismatch(status.sources)) return null;
   const fetch = latestFetch(status.latestRates);
   if (!fetch) return null;
   const order = status.sources.miden

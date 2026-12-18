@@ -19,6 +19,7 @@ import {
   formatNaira,
   parseOfficialRate,
   previewMovers,
+  rateSourceMismatch,
   rollbackTarget,
   suggestedOfficialRate,
 } from "../utils/fx-controls";
@@ -135,6 +136,7 @@ export function FxSetRate() {
   const [undoOpen, setUndoOpen] = useState(false);
 
   const suggested = data ? suggestedOfficialRate(data) : null;
+  const mismatch = data ? rateSourceMismatch(data.sources) : null;
   const input = typed ?? (suggested != null ? String(suggested) : "");
   const parsed = parseOfficialRate(input);
   const gap = toNum(data?.settings.gapPercent) ?? 0;
@@ -226,7 +228,9 @@ export function FxSetRate() {
             {error ??
               (typed == null && suggested != null
                 ? "Filled in from the last check."
-                : "From ₦100 to ₦100,000.")}
+                : typed == null && mismatch
+                  ? "Not filled in: the rate checks and this server use different rates. See the warning above."
+                  : "From ₦100 to ₦100,000.")}
           </p>
         </div>
 

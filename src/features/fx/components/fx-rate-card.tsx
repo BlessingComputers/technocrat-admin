@@ -13,7 +13,14 @@ import { MetaLabel } from "@/components/shared/meta-label";
 import { getErrorMessage } from "@/lib/api/error-message";
 
 import { useFxCheckNow, useFxRunWatcher, useFxStatus } from "../api/fx.queries";
-import { latestFetch, scheduleLabel, sourceLabel } from "../utils/fx-controls";
+import {
+  RATE_SOURCE_LABELS,
+  checkRateSource,
+  latestFetch,
+  rateSourceMismatch,
+  scheduleLabel,
+  sourceLabel,
+} from "../utils/fx-controls";
 import { formatRate, toNum } from "../utils/fx-format";
 
 function when(iso: string | null): string {
@@ -66,6 +73,9 @@ export function FxRateCard({ canAct }: { canAct: boolean }) {
   const official = toNum(s?.appliedOfficialRate);
   const minChange = toNum(s?.minChangePercent);
   const approvalLimit = toNum(s?.approvalThresholdPercent);
+  // The checks run in the worker, so the card names the worker's source.
+  const followsMiden = data ? checkRateSource(data.sources) === "miden" : false;
+  const mismatch = data ? rateSourceMismatch(data.sources) : null;
 
   return (
     <Card>
@@ -112,14 +122,32 @@ export function FxRateCard({ canAct }: { canAct: boolean }) {
               />
               <Stat
                 label="Prices follow"
-                value={data.sources.miden ? "Miden" : "Official rate"}
+                value={followsMiden ? "Miden" : "Official rate"}
                 sub={
-                  data.sources.miden
+                  followsMiden
                     ? `Held when Miden is over ${data.sources.midenMaxGapPercent}% from official`
                     : "Open Exchange Rates, then ExchangeRate-API"
                 }
               />
             </div>
+
+            {mismatch && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-lg border border-warning/30 bg-warning/[0.06] px-4 py-3"
+              >
+                <AppIcon icon="solar:danger-triangle-linear" className="mt-0.5 size-4 shrink-0 text-warning-ink" />
+                <div className="space-y-1 text-sm text-foreground/80">
+                  <p className="font-medium text-foreground">The rate checks and this page use different rates.</p>
+                  <p>
+                    The checks follow {RATE_SOURCE_LABELS[mismatch.checks]}, but the server behind
+                    this page reads {RATE_SOURCE_LABELS[mismatch.server]}. Do not set a rate by hand
+                    until the backend developer sets <code className="text-xs">FX_RATE_SOURCE</code> the
+                    same on the API and the worker.
+                  </p>
+                </div>
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <p className="text-xs font-semibold text-muted-foreground">

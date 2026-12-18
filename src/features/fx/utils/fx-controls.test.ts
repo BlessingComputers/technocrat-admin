@@ -5,11 +5,13 @@ import { ApiError } from "@/lib/api/error";
 import type { FxLog, FxPreview, FxRateRow, FxSettings } from "../types/fx";
 import {
   buildSettingsPatch,
+  checkRateSource,
   decideErrorMessage,
   isBusyStatus,
   latestFetch,
   parseOfficialRate,
   previewMovers,
+  rateSourceMismatch,
   rollbackTarget,
   scheduleLabel,
   settingsToForm,
@@ -77,6 +79,28 @@ describe("fx-controls: the rate card", () => {
     expect(suggestedOfficialRate({ latestRates: RATES, sources: off })).toBe(1380.55);
     expect(suggestedOfficialRate({ latestRates: RATES, sources: { ...off, miden: true } })).toBe(1486.79);
     expect(suggestedOfficialRate({ latestRates: [], sources: off })).toBeNull();
+  });
+
+  it("follows the worker's source, and flags a mismatch with the API", () => {
+    const at = "2026-12-17T15:00:00.000Z";
+    const old = { openExchangeRates: true, exchangeRateApi: true, miden: false, midenMaxGapPercent: 10 };
+    // A backend before #387: no scheduledCheck, so the API's setting decides.
+    expect(checkRateSource(old)).toBe("official");
+    expect(rateSourceMismatch(old)).toBeNull();
+
+    const same = { ...old, scheduledCheck: { rateSource: "official" as const, at }, sourceMismatch: false };
+    expect(rateSourceMismatch(same)).toBeNull();
+
+    // Koyeb, 2026-12-17: the worker checks Miden, the API reads official.
+    const split = { ...old, scheduledCheck: { rateSource: "miden" as const, at }, sourceMismatch: true };
+    expect(checkRateSource(split)).toBe("miden");
+    expect(rateSourceMismatch(split)).toEqual({ checks: "miden", server: "official" });
+    expect(suggestedOfficialRate({ latestRates: RATES, sources: split })).toBeNull();
+
+    // An old held check has no known source: never a false alarm.
+    const unknown = { ...old, scheduledCheck: { rateSource: null, at }, sourceMismatch: false };
+    expect(checkRateSource(unknown)).toBe("official");
+    expect(rateSourceMismatch(unknown)).toBeNull();
   });
 
   it("reads the schedule in plain times, and falls back to the cron text", () => {
